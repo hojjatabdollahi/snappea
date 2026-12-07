@@ -32,6 +32,7 @@ struct Export {
     ticks: u32,
     out: PathBuf,
     cancel: Cancel,
+    close_when_done: bool,
 }
 
 pub struct Editor {
@@ -243,6 +244,7 @@ impl Editor {
         out: PathBuf,
         format: Format,
         encoder: Option<Encoder>,
+        close_when_done: bool,
     ) -> Task<Message> {
         if self.export.is_some() {
             return Task::none();
@@ -263,6 +265,7 @@ impl Editor {
             ticks: 0,
             out: out.clone(),
             cancel: cancel.clone(),
+            close_when_done,
         });
 
         let req = export::Request {
@@ -641,7 +644,12 @@ impl Application for Editor {
                 };
                 let _ = std::fs::remove_file(&export.progress_file);
                 match result {
-                    Ok(size) => log::info!("wrote {} ({size} bytes)", export.out.display()),
+                    Ok(size) => {
+                        log::info!("wrote {} ({size} bytes)", export.out.display());
+                        if export.close_when_done {
+                            std::process::exit(0);
+                        }
+                    }
                     Err(e) => log::error!("export failed: {e}"),
                 }
             }
@@ -651,14 +659,14 @@ impl Application for Editor {
                     return Task::none();
                 };
                 let format = self.source_format();
-                return self.begin_export(out, format, self.out_encoder(format));
+                return self.begin_export(out, format, self.out_encoder(format), true);
             }
             Message::SaveAs => {
                 let format = self.out_format();
                 return self.save_dialog(format, self.out_encoder(format));
             }
             Message::SaveAsChosen(format, encoder, Some(path)) => {
-                return self.begin_export(path, format, encoder);
+                return self.begin_export(path, format, encoder, false);
             }
             Message::SaveAsChosen(_, _, None) | Message::SaveFolderChosen(None) => {}
             Message::Discard => {
