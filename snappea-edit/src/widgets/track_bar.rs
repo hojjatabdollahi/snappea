@@ -18,9 +18,9 @@ use cosmic::iced::core::{
 use cosmic::widget::canvas;
 
 /// Height of the frame lane.
-pub const TRACK_HEIGHT: f32 = 64.0;
+pub const TRACK_HEIGHT: f32 = 48.0;
 /// Height of the waveform lane under the frames, when there is audio.
-pub const AUDIO_LANE: f32 = 32.0;
+pub const AUDIO_LANE: f32 = 24.0;
 /// Width of either visible trim handle.
 pub const HANDLE_WIDTH: f32 = 14.0;
 const AUDIO_PAD: f32 = 3.0;

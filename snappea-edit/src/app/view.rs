@@ -10,6 +10,8 @@ use cosmic::widget::{self, RcElementWrapper, icon, menu};
 use iced_video_player::VideoPlayer;
 use std::collections::HashMap;
 
+const CONDENSED_WIDTH: f32 = 640.0;
+
 pub fn view(editor: &Editor) -> cosmic::Element<'_, Message> {
     let preview = widget::container(
         VideoPlayer::new(&editor.video)
@@ -50,85 +52,104 @@ pub fn dialog(editor: &Editor) -> Option<cosmic::Element<'_, Message>> {
 }
 
 fn controls(editor: &Editor) -> cosmic::Element<'_, Message> {
-    let play = widget::button::custom(
-        icon::from_name(if editor.playing {
+    cosmic::iced::widget::responsive(move |size| {
+        control_layout(editor, size.width < CONDENSED_WIDTH)
+    })
+    .height(Length::Shrink)
+    .into()
+}
+
+fn control_layout<'a>(editor: &'a Editor, condensed: bool) -> cosmic::Element<'a, Message> {
+    let icon_button = |name: &'static str, message: Message| {
+        widget::button::custom(icon::from_name(name).size(16).icon())
+            .class(cosmic::theme::Button::Icon)
+            .on_press(message)
+    };
+    let play = icon_button(
+        if editor.playing {
             "media-playback-pause-symbolic"
         } else {
             "media-playback-start-symbolic"
-        })
-        .size(16)
-        .icon(),
-    )
-    .class(cosmic::theme::Button::Icon)
-    .on_press(Message::TogglePlay);
+        },
+        Message::TogglePlay,
+    );
+    let mute = icon_button(
+        if editor.muted {
+            "audio-volume-muted-symbolic"
+        } else {
+            "audio-volume-high-symbolic"
+        },
+        Message::ToggleMute,
+    );
+    let speeds: Vec<String> = SPEED_OPTIONS.iter().map(|s| format!("{s}x")).collect();
+    let selected = SPEED_OPTIONS
+        .iter()
+        .position(|&s| (editor.speed - s).abs() < 0.01);
+    let speed = widget::dropdown(speeds, selected, Message::SetSpeed);
 
-    // center the buttons against the track only, ignore the label height
+    // Removed audio is not in the export, so it is not on the track either.
     let peaks: &[f32] = if editor.audio && editor.audio_lane {
         &editor.peaks
     } else {
         &[]
     };
-    let track_height = track_height(!peaks.is_empty());
-    let play = widget::container(play)
-        .height(Length::Fixed(track_height))
-        .align_y(Alignment::Center);
-    let audio = widget::container(
-        widget::button::custom(
-            icon::from_name(if editor.muted {
-                "audio-volume-muted-symbolic"
-            } else {
-                "audio-volume-high-symbolic"
-            })
-            .size(16)
-            .icon(),
-        )
-        .class(cosmic::theme::Button::Icon)
-        .on_press(Message::ToggleMute),
+    let track = track_bar(
+        editor.duration,
+        editor.trim_start,
+        editor.trim_end,
+        editor.position,
     )
-    .height(Length::Fixed(track_height))
-    .align_y(Alignment::Center);
-    let speeds: Vec<String> = SPEED_OPTIONS.iter().map(|s| format!("{s}x")).collect();
-    let selected = SPEED_OPTIONS
-        .iter()
-        .position(|&s| (editor.speed - s).abs() < 0.01);
-    let speed = widget::container(widget::dropdown(speeds, selected, Message::SetSpeed))
-        .height(Length::Fixed(track_height))
-        .align_y(Alignment::Center);
+    .minimum_span(editor.frame_duration())
+    .frames(&editor.frames)
+    .on_frame_count(editor.frame_aspect(), Message::FrameCount)
+    .audio(peaks)
+    .on_seek(Message::Seek)
+    .on_seek_release(Message::SeekReleased)
+    .on_trim(Message::TrimChanged)
+    .on_release(Message::TrimReleased);
 
-    let mut children = Vec::new();
+    let track_height = track_height(!peaks.is_empty());
+    let fit = |element: cosmic::Element<'a, Message>| -> cosmic::Element<'a, Message> {
+        if condensed {
+            element
+        } else {
+            widget::container(element)
+                .height(Length::Fixed(track_height))
+                .align_y(Alignment::Center)
+                .into()
+        }
+    };
+
+    let mut leading = Vec::new();
     // No audio track, nothing to mute.
     if editor.audio && !editor.peaks.is_empty() {
-        children.push(audio.into());
+        leading.push(fit(mute.into()));
     }
-    children.push(play.into());
-    children.push(
-        track_bar(
-            editor.duration,
-            editor.trim_start,
-            editor.trim_end,
-            editor.position,
-        )
-        .minimum_span(editor.frame_duration())
-        .frames(&editor.frames)
-        .on_frame_count(editor.frame_aspect(), Message::FrameCount)
-        .audio(peaks)
-        .on_seek(Message::Seek)
-        .on_seek_release(Message::SeekReleased)
-        .on_trim(Message::TrimChanged)
-        .on_release(Message::TrimReleased)
-        .into(),
-    );
-    children.push(speed.into());
-    children.push(
-        widget::container(settings_menu(editor))
-            .height(Length::Fixed(track_height))
-            .align_y(Alignment::Center)
-            .into(),
-    );
-    widget::row::with_children(children)
-        .spacing(8)
-        .align_y(Alignment::Start)
+    leading.push(fit(play.into()));
+    let trailing = [fit(speed.into()), fit(settings_menu(editor))];
+
+    if condensed {
+        let mut buttons = leading;
+        buttons.push(cosmic::iced::widget::space().width(Length::Fill).into());
+        buttons.extend(trailing);
+        widget::column::with_children(vec![
+            widget::row::with_children(buttons)
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .into(),
+            track.into(),
+        ])
+        .spacing(4)
         .into()
+    } else {
+        let mut children = leading;
+        children.push(track.into());
+        children.extend(trailing);
+        widget::row::with_children(children)
+            .spacing(8)
+            .align_y(Alignment::Start)
+            .into()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
