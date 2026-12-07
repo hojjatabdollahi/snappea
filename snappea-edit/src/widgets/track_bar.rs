@@ -18,11 +18,11 @@ use cosmic::iced::core::{
 use cosmic::widget::canvas;
 
 /// Height of the frame lane.
-pub const TRACK_HEIGHT: f32 = 48.0;
+pub const TRACK_HEIGHT: f32 = 44.0;
 /// Height of the waveform lane under the frames, when there is audio.
 pub const AUDIO_LANE: f32 = 24.0;
 /// Width of either visible trim handle.
-pub const HANDLE_WIDTH: f32 = 14.0;
+pub const HANDLE_WIDTH: f32 = 16.0;
 const AUDIO_PAD: f32 = 3.0;
 
 /// Below the track: the marker and time labels.
@@ -304,6 +304,7 @@ impl<'a, Message> TrackBar<'a, Message> {
         axis: Rectangle,
         clip: Rectangle,
         accent: Color,
+        lane_color: Color,
     ) {
         if self.audio.is_empty() || axis.width <= 0.0 {
             return;
@@ -316,7 +317,7 @@ impl<'a, Message> TrackBar<'a, Message> {
         let Some(clip) = clip.intersection(&lane) else {
             return;
         };
-        fill(renderer, clip, Color::from_rgb(0.22, 0.22, 0.22), 0.0);
+        fill(renderer, clip, lane_color, 0.0);
 
         let bottom = lane.y + lane.height;
         let bucket = axis.width / self.audio.len() as f32;
@@ -344,7 +345,7 @@ impl<'a, Message> TrackBar<'a, Message> {
             path.close();
         });
         let mut frame = canvas::Frame::with_bounds(renderer, clip);
-        frame.fill(&path, Color { a: 0.55, ..accent });
+        frame.fill(&path, Color { a: 0.7, ..accent });
         renderer.draw_geometry(frame.into_geometry());
     }
 
@@ -474,7 +475,7 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, cosmic::Renderer> for TrackB
         let accent: Color = cosmic.accent_color().into();
         let on_accent: Color = cosmic.on_accent_color().into();
         let ink: Color = cosmic.background(false).on.into();
-        let surrounding: Color = cosmic.background(false).base.into();
+        let lane: Color = cosmic.background(false).component.base.into();
         let (start, end) = self.range();
         let start_x = self.x_of(axis, start);
         let end_x = self.x_of(axis, end);
@@ -500,9 +501,9 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, cosmic::Renderer> for TrackB
             ..axis
         };
         renderer.with_layer(full, |renderer| {
-            fill(renderer, track, SLOT, 0.0);
+            fill(renderer, track, SLOT, OUTER_RADIUS);
             self.draw_strip(renderer, axis, axis);
-            self.draw_audio(renderer, axis, axis, accent);
+            self.draw_audio(renderer, axis, axis, accent, lane);
         });
         renderer.with_layer(full, |renderer| {
             fill(
@@ -524,12 +525,11 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, cosmic::Renderer> for TrackB
                 dim,
                 0.0,
             );
-            draw_ring(renderer, track, 0.0, track, OUTER_RADIUS, surrounding);
         });
         // Selected frames, then one even-odd path whose hole is the inner track.
         renderer.with_layer(full, |renderer| {
             self.draw_strip(renderer, axis, inner);
-            self.draw_audio(renderer, axis, inner, accent);
+            self.draw_audio(renderer, axis, inner, accent, lane);
         });
         renderer.with_layer(full, |renderer| {
             fill(
