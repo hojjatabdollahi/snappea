@@ -486,7 +486,7 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
 
     let btn_delete = tooltip(
         button::custom(
-            toolbar_icon("user-trash-symbolic", ICON_PX)
+            toolbar_icon("edit-delete-symbolic", ICON_PX)
                 .width(Length::Fixed(BTN_SIZE))
                 .height(Length::Fixed(BTN_SIZE)),
         )
