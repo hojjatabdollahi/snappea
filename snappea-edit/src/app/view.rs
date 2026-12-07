@@ -3,10 +3,12 @@
 use super::{Editor, Message, SPEED_OPTIONS};
 use crate::export::{self, Format};
 use crate::fl;
-use crate::widgets::track_bar::{TRACK_HEIGHT, track_bar};
+use crate::save_location::SaveLocation;
+use crate::widgets::track_bar::{track_bar, track_height};
 use cosmic::iced::{Alignment, ContentFit, Length};
-use cosmic::widget::{self, icon};
+use cosmic::widget::{self, RcElementWrapper, icon, menu};
 use iced_video_player::VideoPlayer;
+use std::collections::HashMap;
 
 pub fn view(editor: &Editor) -> cosmic::Element<'_, Message> {
     let preview = widget::container(
@@ -60,38 +62,45 @@ fn controls(editor: &Editor) -> cosmic::Element<'_, Message> {
     .class(cosmic::theme::Button::Icon)
     .on_press(Message::TogglePlay);
 
-    // center the buttons against the colored track only, ignore the label heigh
+    // center the buttons against the track only, ignore the label height
+    let peaks: &[f32] = if editor.audio && editor.audio_lane {
+        &editor.peaks
+    } else {
+        &[]
+    };
+    let track_height = track_height(!peaks.is_empty());
     let play = widget::container(play)
-        .height(Length::Fixed(TRACK_HEIGHT))
+        .height(Length::Fixed(track_height))
         .align_y(Alignment::Center);
     let audio = widget::container(
         widget::button::custom(
-            icon::from_name(if editor.audio {
-                "audio-volume-high-symbolic"
-            } else {
+            icon::from_name(if editor.muted {
                 "audio-volume-muted-symbolic"
+            } else {
+                "audio-volume-high-symbolic"
             })
             .size(16)
             .icon(),
         )
         .class(cosmic::theme::Button::Icon)
-        .on_press(Message::ToggleAudio),
+        .on_press(Message::ToggleMute),
     )
-    .height(Length::Fixed(TRACK_HEIGHT))
+    .height(Length::Fixed(track_height))
     .align_y(Alignment::Center);
     let speeds: Vec<String> = SPEED_OPTIONS.iter().map(|s| format!("{s}x")).collect();
     let selected = SPEED_OPTIONS
         .iter()
         .position(|&s| (editor.speed - s).abs() < 0.01);
     let speed = widget::container(widget::dropdown(speeds, selected, Message::SetSpeed))
-        .height(Length::Fixed(TRACK_HEIGHT))
+        .height(Length::Fixed(track_height))
         .align_y(Alignment::Center);
 
-    let mut children = vec![play.into(), speed.into()];
+    let mut children = Vec::new();
     // No audio track, nothing to mute.
-    if !editor.peaks.is_empty() {
+    if editor.audio && !editor.peaks.is_empty() {
         children.push(audio.into());
     }
+    children.push(play.into());
     children.push(
         track_bar(
             editor.duration,
@@ -100,14 +109,21 @@ fn controls(editor: &Editor) -> cosmic::Element<'_, Message> {
             editor.position,
         )
         .minimum_span(editor.frame_duration())
-        .colors(&editor.frame_colors)
-        // Muted audio is not in the export, so it is not on the track either.
-        .audio(if editor.audio { &editor.peaks } else { &[] })
+        .frames(&editor.frames)
+        .on_frame_count(editor.frame_aspect(), Message::FrameCount)
+        .audio(peaks)
         .on_seek(Message::Seek)
         .on_seek_release(Message::SeekReleased)
         .on_trim(Message::TrimChanged)
         .on_release(Message::TrimReleased)
         .into(),
+    );
+    children.push(speed.into());
+    children.push(
+        widget::container(settings_menu(editor))
+            .height(Length::Fixed(track_height))
+            .align_y(Alignment::Center)
+            .into(),
     );
     widget::row::with_children(children)
         .spacing(8)
@@ -115,85 +131,227 @@ fn controls(editor: &Editor) -> cosmic::Element<'_, Message> {
         .into()
 }
 
-/// Side panel: output format, its settings, and the Export action
-pub fn export_drawer(editor: &Editor) -> cosmic::app::context_drawer::ContextDrawer<'_, Message> {
-    let busy = editor.export.is_some();
-    let export = widget::container(
-        widget::button::suggested(fl!("export")).on_press_maybe((!busy).then_some(Message::Export)),
-    )
-    .width(Length::Fill)
-    .align_x(Alignment::End);
-
-    cosmic::app::context_drawer::context_drawer(
-        format_settings(editor),
-        Message::ToggleExportDrawer,
-    )
-    .title(fl!("export"))
-    .footer(export)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuAction {
+    SaveTo(SaveLocation),
+    BrowseSaveFolder,
+    ToggleAudioLane,
+    SetAudio(bool),
+    VideoFps(usize),
+    Format(usize),
+    Encoder(usize),
+    Quality(usize),
+    GifFps(usize),
+    GifScale(usize),
 }
 
-/// Output format and its per-format settings
-fn format_settings(editor: &Editor) -> cosmic::Element<'_, Message> {
-    let formats: Vec<&'static str> = Format::ALL.iter().map(|f| f.label()).collect();
-    let selected = Format::ALL.iter().position(|&f| f == editor.format);
-    let mut section = widget::settings::section().add(widget::settings::item(
+impl menu::Action for MenuAction {
+    type Message = Message;
+
+    fn message(&self) -> Message {
+        match *self {
+            Self::SaveTo(location) => Message::SetSaveLocation(location),
+            Self::BrowseSaveFolder => Message::BrowseSaveFolder,
+            Self::ToggleAudioLane => Message::ToggleAudioLane,
+            Self::SetAudio(keep) => Message::SetAudio(keep),
+            Self::VideoFps(i) => Message::SetVideoFps(i),
+            Self::Format(i) => Message::SetFormat(i),
+            Self::Encoder(i) => Message::SetEncoder(i),
+            Self::Quality(i) => Message::SetQuality(i),
+            Self::GifFps(i) => Message::SetGifFps(i),
+            Self::GifScale(i) => Message::SetGifScale(i),
+        }
+    }
+}
+
+/// A submenu row showing its current value: `Format   MKV >`
+/// TODO: move this to libcosmic
+fn folder(
+    label: String,
+    value: String,
+    options: Vec<String>,
+    selected: Option<usize>,
+    action: fn(usize) -> MenuAction,
+) -> menu::Tree<Message> {
+    let items = options
+        .into_iter()
+        .enumerate()
+        .map(|(i, option)| menu::Item::CheckBox(option, None, selected == Some(i), action(i)))
+        .collect();
+    menu::Tree::with_children(
+        RcElementWrapper::new(cosmic::Element::from(
+            menu::menu_button(vec![
+                widget::text(label).into(),
+                cosmic::iced::widget::space().width(Length::Fill).into(),
+                widget::text(value).into(),
+                icon::from_name("pan-end-symbolic").size(16).icon().into(),
+            ])
+            .class(cosmic::theme::Button::MenuFolder),
+        )),
+        menu::items(&HashMap::new(), items),
+    )
+}
+
+fn settings_menu(editor: &Editor) -> cosmic::Element<'_, Message> {
+    let mut items = Vec::new();
+    for (label, location) in [
+        (fl!("save-to-screencasts"), SaveLocation::Screencasts),
+        (fl!("save-to-videos"), SaveLocation::Videos),
+        (fl!("save-to-documents"), SaveLocation::Documents),
+    ] {
+        items.push(menu::Item::CheckBox(
+            label,
+            None,
+            editor.save_location == location,
+            MenuAction::SaveTo(location),
+        ));
+    }
+    if editor.save_location == SaveLocation::Custom
+        && let Some(folder) = std::path::Path::new(&editor.custom_save_path).file_name()
+    {
+        let folder = folder.to_string_lossy().into_owned();
+        items.push(menu::Item::CheckBox(
+            fl!("save-to-folder", folder = folder),
+            None,
+            true,
+            MenuAction::SaveTo(SaveLocation::Custom),
+        ));
+    }
+    items.push(menu::Item::CheckBox(
+        fl!("save-to-custom-folder"),
+        None,
+        false,
+        MenuAction::BrowseSaveFolder,
+    ));
+    if !editor.peaks.is_empty() {
+        items.push(menu::Item::Divider);
+        if editor.audio {
+            items.push(menu::Item::CheckBox(
+                fl!("audio-track"),
+                None,
+                editor.audio_lane,
+                MenuAction::ToggleAudioLane,
+            ));
+            items.push(menu::Item::Divider);
+        }
+        let (label, keep) = if editor.audio {
+            (fl!("remove-audio"), false)
+        } else {
+            (fl!("restore-audio"), true)
+        };
+        items.push(menu::Item::Button(label, None, MenuAction::SetAudio(keep)));
+    }
+    let mut trees = menu::items(&HashMap::new(), items);
+    trees.push(menu::Tree::from(cosmic::Element::from(
+        widget::divider::horizontal::light(),
+    )));
+
+    // Keep and Auto head their lists, so a list index is the option index minus one.
+    let format = editor.out_format();
+    let keep = format!("{} ({})", fl!("keep"), editor.source_format().label());
+    let formats = std::iter::once(keep)
+        .chain(Format::ALL.iter().map(|f| f.label().to_string()))
+        .collect();
+    trees.push(folder(
         fl!("format"),
-        widget::dropdown(formats, selected, Message::SetFormat).width(Length::Fixed(120.0)),
+        editor
+            .format
+            .map_or_else(|| fl!("keep"), |f| f.label().to_string()),
+        formats,
+        Some(
+            editor
+                .format
+                .and_then(|chosen| Format::ALL.iter().position(|&f| f == chosen))
+                .map_or(0, |i| i + 1),
+        ),
+        MenuAction::Format,
     ));
 
-    match editor.format {
+    match format {
         Format::Mp4 | Format::Mkv | Format::Webm => {
-            let encoders: Vec<_> = editor.encoders_for(editor.format).collect();
-            let selected = editor
+            let encoders: Vec<_> = editor.encoders_for(format).collect();
+            // A choice this container cannot hold falls back to Auto, so show Auto.
+            let chosen = editor
                 .encoder
                 .as_ref()
                 .and_then(|chosen| encoders.iter().position(|e| e.kind == chosen.kind));
-            let labels: Vec<String> = encoders
-                .iter()
-                .map(|e| {
+            let labels = std::iter::once(fl!("auto"))
+                .chain(encoders.iter().map(|e| {
                     let kind = if e.kind.is_hardware() {
                         fl!("hardware")
                     } else {
                         fl!("software")
                     };
                     format!("{} · {} ({kind})", e.kind.codec().label(), e.kind.name())
-                })
+                }))
                 .collect();
-            let qualities = vec![
-                fl!("quality-low"),
-                fl!("quality-medium"),
-                fl!("quality-high"),
-            ];
-            section = section
-                .add(widget::settings::item(
-                    fl!("encoder"),
-                    widget::dropdown(labels, selected, Message::SetEncoder)
-                        .width(Length::Fixed(220.0)),
-                ))
-                .add(widget::settings::item(
+            let value = chosen.map_or_else(
+                || fl!("auto"),
+                |i| encoders[i].kind.codec().label().to_string(),
+            );
+            trees.push(folder(
+                fl!("encoder"),
+                value,
+                labels,
+                Some(chosen.map_or(0, |i| i + 1)),
+                MenuAction::Encoder,
+            ));
+            // Quality only matters when the video is encoded, not copied.
+            if editor.re_encodes(format) {
+                let qualities = vec![
+                    fl!("quality-low"),
+                    fl!("quality-medium"),
+                    fl!("quality-high"),
+                ];
+                trees.push(folder(
                     fl!("quality"),
-                    widget::dropdown(qualities, Some(editor.quality), Message::SetQuality)
-                        .width(Length::Fixed(120.0)),
+                    qualities[editor.quality].clone(),
+                    qualities,
+                    Some(editor.quality),
+                    MenuAction::Quality,
                 ));
+            }
+            let rates: Vec<String> = export::VIDEO_FPS
+                .iter()
+                .map(|f| f.map_or_else(|| fl!("keep"), |f| format!("{f} fps")))
+                .collect();
+            trees.push(folder(
+                fl!("frame-rate"),
+                rates[editor.video_fps].clone(),
+                rates,
+                Some(editor.video_fps),
+                MenuAction::VideoFps,
+            ));
         }
         Format::Gif => {
             let fps: Vec<String> = export::GIF_FPS.iter().map(|f| format!("{f} fps")).collect();
             let scales: Vec<String> = export::GIF_SCALE.iter().map(|s| format!("{s}%")).collect();
-            section = section
-                .add(widget::settings::item(
-                    fl!("frame-rate"),
-                    widget::dropdown(fps, Some(editor.gif_fps), Message::SetGifFps)
-                        .width(Length::Fixed(120.0)),
-                ))
-                .add(widget::settings::item(
-                    fl!("scale"),
-                    widget::dropdown(scales, Some(editor.gif_scale), Message::SetGifScale)
-                        .width(Length::Fixed(120.0)),
-                ));
+            trees.push(folder(
+                fl!("frame-rate"),
+                fps[editor.gif_fps].clone(),
+                fps,
+                Some(editor.gif_fps),
+                MenuAction::GifFps,
+            ));
+            trees.push(folder(
+                fl!("scale"),
+                scales[editor.gif_scale].clone(),
+                scales,
+                Some(editor.gif_scale),
+                MenuAction::GifScale,
+            ));
         }
     }
 
-    section.into()
+    let button = widget::button::custom(icon::from_name("view-more-symbolic").size(16).icon())
+        .class(cosmic::theme::Button::Icon);
+    menu::bar(vec![menu::Tree::with_children(
+        RcElementWrapper::new(cosmic::Element::from(button)),
+        trees,
+    )])
+    .item_height(menu::ItemHeight::Dynamic(40))
+    .item_width(menu::ItemWidth::Uniform(280))
+    .into()
 }
 
 fn actions(editor: &Editor) -> cosmic::Element<'_, Message> {
@@ -215,11 +373,6 @@ fn actions(editor: &Editor) -> cosmic::Element<'_, Message> {
         );
     }
     children.push(cosmic::iced::widget::space().width(Length::Fill).into());
-    children.push(
-        widget::button::standard(fl!("export"))
-            .on_press(Message::ToggleExportDrawer)
-            .into(),
-    );
     children.push(
         widget::button::standard(fl!("save-as"))
             .on_press_maybe((!busy).then_some(Message::SaveAs))

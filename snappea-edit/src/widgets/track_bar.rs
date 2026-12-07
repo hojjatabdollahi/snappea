@@ -6,6 +6,7 @@
 use cosmic::iced::Color;
 use cosmic::iced::advanced::graphics::geometry::Renderer as GeometryRenderer;
 use cosmic::iced::core::event::Event;
+use cosmic::iced::core::image::{self, Renderer as ImageRenderer};
 use cosmic::iced::core::mouse::{self, Cursor};
 use cosmic::iced::core::renderer::{self, Quad, Renderer as RendererTrait};
 use cosmic::iced::core::text::Renderer as TextRenderer;
@@ -16,21 +17,16 @@ use cosmic::iced::core::{
 };
 use cosmic::widget::canvas;
 
-/// Color bands per frame sample, sample-major. No colors draws a neutral track.
-pub const COLOR_BANDS: usize = 24;
-
-/// Height of the colored track.
-pub const TRACK_HEIGHT: f32 = 34.0;
-/// Total height, including the marker and time labels.
-pub const HEIGHT: f32 = 62.0;
+/// Height of the frame lane.
+pub const TRACK_HEIGHT: f32 = 64.0;
+/// Height of the waveform lane under the frames, when there is audio.
+pub const AUDIO_LANE: f32 = 32.0;
 /// Width of either visible trim handle.
 pub const HANDLE_WIDTH: f32 = 14.0;
-/// The audio overlay on the bottom of the frame strip: a grey band with one bar per peak.
-const AUDIO_BAND: f32 = 14.0;
-const AUDIO_BAR_PAD: f32 = 2.0;
-const AUDIO_BAR_WIDTH: f32 = 0.7;
+const AUDIO_PAD: f32 = 3.0;
 
-const LABEL_BAND: f32 = HEIGHT - TRACK_HEIGHT;
+/// Below the track: the marker and time labels.
+const LABEL_BAND: f32 = 28.0;
 const LABEL_SIZE: f32 = 11.0;
 /// Monospace glyphs advance about 0.6 em; used to keep edge labels inside the widget.
 const LABEL_GLYPH_WIDTH: f32 = LABEL_SIZE * 0.6;
@@ -71,7 +67,19 @@ struct State {
     pending: Option<PendingDrag>,
     dragging: Option<Handle>,
     scrubbing: bool,
+    frame_count: usize,
 }
+
+/// The frame and waveform lanes together.
+pub const fn track_height(audio: bool) -> f32 {
+    if audio {
+        TRACK_HEIGHT + AUDIO_LANE
+    } else {
+        TRACK_HEIGHT
+    }
+}
+
+type OnFrameCount<'a, Message> = Box<dyn Fn(usize) -> Message + 'a>;
 
 /// A media track with a trim-in handle, trim-out handle, and playhead.
 pub struct TrackBar<'a, Message> {
@@ -80,7 +88,8 @@ pub struct TrackBar<'a, Message> {
     end: f64,
     position: f64,
     min_span: f64,
-    colors: &'a [[u8; 3]],
+    frames: &'a [image::Handle],
+    on_frame_count: Option<(f32, OnFrameCount<'a, Message>)>,
     audio: &'a [f32],
     on_seek: Option<Box<dyn Fn(f64) -> Message + 'a>>,
     on_seek_release: Option<Message>,
@@ -101,7 +110,8 @@ pub fn track_bar<Message>(
         end,
         position,
         min_span: DEFAULT_MIN_SPAN,
-        colors: &[],
+        frames: &[],
+        on_frame_count: None,
         audio: &[],
         on_seek: None,
         on_seek_release: None,
@@ -111,14 +121,21 @@ pub fn track_bar<Message>(
 }
 
 impl<'a, Message> TrackBar<'a, Message> {
-    /// Supplies sample-major frame colors for the track.
+    /// Frames tiled evenly across the track, tile `i` of `n` showing the moment under its center.
     #[must_use]
-    pub const fn colors(mut self, colors: &'a [[u8; 3]]) -> Self {
-        self.colors = colors;
+    pub const fn frames(mut self, frames: &'a [image::Handle]) -> Self {
+        self.frames = frames;
         self
     }
 
-    /// Audio peaks from 0 to 1, oldest first, drawn over the frames. Empty draws nothing.
+    /// Asks for a new tile count when the width changes, so `aspect` frames fit uncropped-ish.
+    #[must_use]
+    pub fn on_frame_count(mut self, aspect: f32, f: impl Fn(usize) -> Message + 'a) -> Self {
+        self.on_frame_count = Some((aspect, Box::new(f)));
+        self
+    }
+
+    /// Audio peaks from 0 to 1, oldest first, drawn in a lane under the frames. Empty hides the lane.
     #[must_use]
     pub const fn audio(mut self, peaks: &'a [f32]) -> Self {
         self.audio = peaks;
@@ -166,12 +183,16 @@ impl<'a, Message> TrackBar<'a, Message> {
         (start, end)
     }
 
+    const fn height(&self) -> f32 {
+        track_height(!self.audio.is_empty()) + LABEL_BAND
+    }
+
     /// The time axis excludes the two outer handle gutters.
-    fn axis(bounds: Rectangle) -> Rectangle {
+    fn axis(&self, bounds: Rectangle) -> Rectangle {
         Rectangle {
             x: bounds.x + HANDLE_WIDTH,
             width: HANDLE_WIDTH.mul_add(-2.0, bounds.width).max(0.0),
-            height: TRACK_HEIGHT,
+            height: track_height(!self.audio.is_empty()),
             ..bounds
         }
     }
@@ -276,76 +297,101 @@ impl<'a, Message> TrackBar<'a, Message> {
         self.publish_seek(shell, preview);
     }
 
-    /// A grey band on the bottom of the strip, a hairline, and one bar per peak, within `clip`.
-    fn draw_audio(&self, renderer: &mut cosmic::Renderer, axis: Rectangle, clip: Rectangle) {
+    fn draw_audio(
+        &self,
+        renderer: &mut cosmic::Renderer,
+        axis: Rectangle,
+        clip: Rectangle,
+        accent: Color,
+    ) {
         if self.audio.is_empty() || axis.width <= 0.0 {
             return;
         }
-        let band = Rectangle {
-            y: axis.y + TRACK_HEIGHT - AUDIO_BAND,
-            height: AUDIO_BAND,
+        let lane = Rectangle {
+            y: axis.y + TRACK_HEIGHT,
+            height: AUDIO_LANE,
             ..axis
         };
-        let Some(clip) = clip.intersection(&band) else {
+        let Some(clip) = clip.intersection(&lane) else {
             return;
         };
-        fill(renderer, clip, Color::from_rgba(0.5, 0.5, 0.5, 0.45), 0.0);
-        if let Some(line) = clip.intersection(&Rectangle {
-            height: 1.0,
-            ..band
-        }) {
-            fill(renderer, line, Color::from_rgba(1.0, 1.0, 1.0, 0.25), 0.0);
-        }
+        fill(renderer, clip, Color::from_rgb(0.22, 0.22, 0.22), 0.0);
+
+        let bottom = lane.y + lane.height;
         let bucket = axis.width / self.audio.len() as f32;
-        let bottom = band.y + band.height - AUDIO_BAR_PAD / 2.0;
-        for (i, &peak) in self.audio.iter().enumerate() {
-            let height = (peak * (AUDIO_BAND - AUDIO_BAR_PAD)).max(1.0);
-            let bar = Rectangle {
-                x: (i as f32).mul_add(bucket, axis.x),
-                y: bottom - height,
-                width: (bucket * AUDIO_BAR_WIDTH).max(0.5),
-                height,
-            };
-            if let Some(bar) = bar.intersection(&clip) {
-                fill(renderer, bar, Color::from_rgba(1.0, 1.0, 1.0, 0.85), 0.0);
+        let point = |i: usize| {
+            Point::new(
+                (i as f32 + 0.5).mul_add(bucket, axis.x),
+                (-self.audio[i]).mul_add(AUDIO_LANE - AUDIO_PAD, bottom),
+            )
+        };
+        // Curves through the midpoints between peaks, so the area reads as one smooth shape.
+        let path = canvas::Path::new(|path| {
+            path.move_to(Point::new(axis.x, bottom));
+            path.line_to(Point::new(axis.x, point(0).y));
+            for i in 0..self.audio.len() - 1 {
+                let (here, next) = (point(i), point(i + 1));
+                path.quadratic_curve_to(
+                    here,
+                    Point::new(f32::midpoint(here.x, next.x), f32::midpoint(here.y, next.y)),
+                );
             }
+            let last = point(self.audio.len() - 1);
+            path.line_to(last);
+            path.line_to(Point::new(axis.x + axis.width, last.y));
+            path.line_to(Point::new(axis.x + axis.width, bottom));
+            path.close();
+        });
+        let mut frame = canvas::Frame::with_bounds(renderer, clip);
+        frame.fill(&path, Color { a: 0.55, ..accent });
+        renderer.draw_geometry(frame.into_geometry());
+    }
+
+    fn tile(&self, axis: Rectangle, i: usize) -> Rectangle {
+        let n = self.frames.len() as f32;
+        let left = axis.width.mul_add(i as f32 / n, axis.x);
+        let right = axis.width.mul_add((i + 1) as f32 / n, axis.x);
+        Rectangle {
+            x: left,
+            width: right - left,
+            height: TRACK_HEIGHT,
+            ..axis
         }
     }
 
     fn draw_strip(&self, renderer: &mut cosmic::Renderer, axis: Rectangle, clip: Rectangle) {
-        if axis.width <= 0.0 || clip.width <= 0.0 || clip.height <= 0.0 {
+        let lane = Rectangle {
+            height: TRACK_HEIGHT,
+            ..axis
+        };
+        let Some(clip) = clip.intersection(&lane) else {
+            return;
+        };
+        if self.frames.is_empty() {
+            fill(renderer, clip, Color::from_rgb(0.16, 0.16, 0.16), 0.0);
             return;
         }
-        let samples = self.colors.len() / COLOR_BANDS;
-        if samples == 0 {
-            fill(renderer, clip, Color::from_rgb(0.24, 0.30, 0.32), 0.0);
-            return;
-        }
-
-        let band_height = clip.height / COLOR_BANDS as f32;
-        let clip_right = clip.x + clip.width;
-        for sample in 0..samples {
-            let sample_left = axis.x + axis.width * sample as f32 / samples as f32;
-            let sample_right = axis.x + axis.width * (sample + 1) as f32 / samples as f32;
-            let left = sample_left.max(clip.x);
-            let right = sample_right.min(clip_right);
-            if right <= left {
+        for (i, handle) in self.frames.iter().enumerate() {
+            let tile = self.tile(axis, i);
+            let Some(tile_clip) = tile.intersection(&clip) else {
                 continue;
-            }
-            for band in 0..COLOR_BANDS {
-                let [r, g, b] = self.colors[sample * COLOR_BANDS + band];
-                fill(
-                    renderer,
-                    Rectangle {
-                        x: left,
-                        y: (band as f32).mul_add(band_height, clip.y),
-                        width: right - left + 0.5,
-                        height: band_height + 0.5,
-                    },
-                    Color::from_rgb8(r, g, b),
-                    0.0,
-                );
-            }
+            };
+            let Some(size) = renderer.measure_image(handle) else {
+                continue;
+            };
+            let natural = size.width as f32 / size.height.max(1) as f32;
+            let scale = (tile.width / (TRACK_HEIGHT * natural)).max(1.0);
+            let (width, height) = (TRACK_HEIGHT * natural * scale, TRACK_HEIGHT * scale);
+            renderer.draw_image(
+                image::Image::new(handle.clone()),
+                Rectangle {
+                    x: tile.center_x() - width / 2.0,
+                    y: tile.center_y() - height / 2.0,
+                    width,
+                    height,
+                },
+                tile_clip,
+            );
         }
     }
 
@@ -378,7 +424,7 @@ impl<'a, Message> TrackBar<'a, Message> {
                 wrapping: cosmic::iced::core::text::Wrapping::None,
                 ellipsize: cosmic::iced::core::text::Ellipsize::default(),
             },
-            Point::new(x, full.y + TRACK_HEIGHT + 10.0),
+            Point::new(x, full.y + full.height - LABEL_BAND + 10.0),
             color,
             full,
         );
@@ -387,7 +433,7 @@ impl<'a, Message> TrackBar<'a, Message> {
 
 impl<Message: Clone> Widget<Message, cosmic::Theme, cosmic::Renderer> for TrackBar<'_, Message> {
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fill, Length::Fixed(HEIGHT))
+        Size::new(Length::Fill, Length::Fixed(self.height()))
     }
 
     fn tag(&self) -> tree::Tag {
@@ -404,7 +450,7 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, cosmic::Renderer> for TrackB
         _renderer: &cosmic::Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        layout::Node::new(Size::new(limits.max().width, HEIGHT))
+        layout::Node::new(Size::new(limits.max().width, self.height()))
     }
 
     fn draw(
@@ -418,7 +464,7 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, cosmic::Renderer> for TrackB
         _viewport: &Rectangle,
     ) {
         let full = layout.bounds();
-        let axis = Self::axis(full);
+        let axis = self.axis(full);
         if axis.width <= 0.0 {
             return;
         }
@@ -432,31 +478,7 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, cosmic::Renderer> for TrackB
         let start_x = self.x_of(axis, start);
         let end_x = self.x_of(axis, end);
 
-        // The full media remains visible, even outside the exported range.
-        self.draw_strip(renderer, axis, axis);
-        self.draw_audio(renderer, axis, axis);
-        draw_ring(renderer, axis, 0.0, axis, 4.0, surrounding);
-        fill(
-            renderer,
-            Rectangle {
-                width: (start_x - axis.x).max(0.0),
-                ..axis
-            },
-            Color::from_rgba(0.0, 0.0, 0.0, 0.54),
-            0.0,
-        );
-        fill(
-            renderer,
-            Rectangle {
-                x: end_x,
-                width: (axis.x + axis.width - end_x).max(0.0),
-                ..axis
-            },
-            Color::from_rgba(0.0, 0.0, 0.0, 0.54),
-            0.0,
-        );
-
-        // Selected frames first, then one even-odd path whose hole is the inner track.
+        let dim = Color::from_rgba(0.0, 0.0, 0.0, 0.54);
         let kept = Rectangle {
             x: start_x,
             width: (end_x - start_x).max(0.0),
@@ -467,106 +489,139 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, cosmic::Renderer> for TrackB
             height: FRAME_BORDER.mul_add(-2.0, kept.height),
             ..kept
         };
-        self.draw_strip(renderer, axis, inner);
-        self.draw_audio(renderer, axis, inner);
-        fill(
-            renderer,
-            inner,
-            Color {
-                a: ACTIVE_TINT,
-                ..accent
-            },
-            0.0,
-        );
-        draw_ring(
-            renderer,
-            self.frame_bounds(axis),
-            OUTER_RADIUS,
-            inner,
-            INNER_RADIUS,
-            accent,
-        );
 
-        // Start/end ticks mark the inner handle edges: these are the times.
-        for (x, time) in [(start_x, start), (end_x, end)] {
-            fill(
-                renderer,
-                Rectangle {
-                    x: x - 0.5,
-                    y: axis.y + axis.height,
-                    width: 1.0,
-                    height: 5.0,
-                },
-                Color { a: 0.5, ..ink },
-                0.0,
-            );
-            Self::draw_label(renderer, full, x, time, Color { a: 0.72, ..ink });
-        }
-
-        // The playhead is independent of the trim range and may sit in a
-        // discarded region while the user chooses a new cut point.
-        let position = self.position.clamp(0.0, self.duration);
-        let playhead_x = self.x_of(axis, position);
-        fill(
-            renderer,
-            Rectangle {
-                x: playhead_x - PLAYHEAD_WIDTH / 2.0,
-                y: axis.y - 2.0,
-                width: PLAYHEAD_WIDTH,
-                height: axis.height + 6.0,
-            },
-            accent,
-            0.0,
-        );
-        fill(
-            renderer,
-            Rectangle {
-                x: playhead_x - MARKER_RADIUS,
-                y: axis.y + axis.height + 1.0,
-                width: MARKER_RADIUS * 2.0,
-                height: MARKER_RADIUS * 2.0,
-            },
-            accent,
-            MARKER_RADIUS,
-        );
-        Self::draw_label(renderer, full, playhead_x, position, accent);
-
-        // A white hairline previews the timestamp under the pointer without
-        // changing the controlled playhead until it is clicked.
-        if let Some(point) = cursor.position_over(axis) {
-            fill(
-                renderer,
-                Rectangle {
-                    x: point.x - 0.5,
-                    y: axis.y,
-                    width: 1.0,
-                    height: axis.height,
-                },
-                Color::from_rgba(1.0, 1.0, 1.0, 0.78),
-                0.0,
-            );
-        }
-
-        let state = tree.state.downcast_ref::<State>();
-        let hovered = cursor
-            .position_over(Rectangle {
-                x: full.x,
-                y: full.y,
-                width: full.width,
-                height: TRACK_HEIGHT,
-            })
-            .and_then(|point| self.handle_at(axis, point.x));
+        // A layer draws its quads, then meshes, then images, so every stage
+        // that must cover the one before it gets a layer of its own.
+        // The full media remains visible, even outside the exported range.
         renderer.with_layer(full, |renderer| {
-            for handle in [Handle::Start, Handle::End] {
-                let live = state.dragging == Some(handle) || hovered == Some(handle);
-                let bounds = self.handle_bounds(axis, handle);
-                chevron(
+            self.draw_strip(renderer, axis, axis);
+            self.draw_audio(renderer, axis, axis, accent);
+        });
+        renderer.with_layer(full, |renderer| {
+            fill(
+                renderer,
+                Rectangle {
+                    width: (start_x - axis.x).max(0.0),
+                    ..axis
+                },
+                dim,
+                0.0,
+            );
+            fill(
+                renderer,
+                Rectangle {
+                    x: end_x,
+                    width: (axis.x + axis.width - end_x).max(0.0),
+                    ..axis
+                },
+                dim,
+                0.0,
+            );
+            draw_ring(renderer, axis, 0.0, axis, 4.0, surrounding);
+        });
+        // Selected frames, then one even-odd path whose hole is the inner track.
+        renderer.with_layer(full, |renderer| {
+            self.draw_strip(renderer, axis, inner);
+            self.draw_audio(renderer, axis, inner, accent);
+        });
+        renderer.with_layer(full, |renderer| {
+            fill(
+                renderer,
+                inner,
+                Color {
+                    a: ACTIVE_TINT,
+                    ..accent
+                },
+                0.0,
+            );
+            draw_ring(
+                renderer,
+                self.frame_bounds(axis),
+                OUTER_RADIUS,
+                inner,
+                INNER_RADIUS,
+                accent,
+            );
+        });
+
+        renderer.with_layer(full, |renderer| {
+            for (x, time) in [(start_x, start), (end_x, end)] {
+                fill(
                     renderer,
-                    bounds.center(),
-                    handle == Handle::Start,
-                    if live { Color::BLACK } else { on_accent },
+                    Rectangle {
+                        x: x - 0.5,
+                        y: axis.y + axis.height,
+                        width: 1.0,
+                        height: 5.0,
+                    },
+                    Color { a: 0.5, ..ink },
+                    0.0,
+                );
+                Self::draw_label(renderer, full, x, time, Color { a: 0.72, ..ink });
+            }
+
+            // The playhead is independent
+            let position = self.position.clamp(0.0, self.duration);
+            let playhead_x = self.x_of(axis, position);
+            fill(
+                renderer,
+                Rectangle {
+                    x: playhead_x - PLAYHEAD_WIDTH / 2.0,
+                    y: axis.y - 2.0,
+                    width: PLAYHEAD_WIDTH,
+                    height: axis.height + 6.0,
+                },
+                accent,
+                0.0,
+            );
+            fill(
+                renderer,
+                Rectangle {
+                    x: playhead_x - MARKER_RADIUS,
+                    y: axis.y + axis.height + 1.0,
+                    width: MARKER_RADIUS * 2.0,
+                    height: MARKER_RADIUS * 2.0,
+                },
+                accent,
+                MARKER_RADIUS,
+            );
+            Self::draw_label(renderer, full, playhead_x, position, accent);
+
+            if let Some(point) = cursor.position_over(axis) {
+                fill(
+                    renderer,
+                    Rectangle {
+                        x: point.x - 0.5,
+                        y: axis.y,
+                        width: 1.0,
+                        height: axis.height,
+                    },
+                    Color::from_rgba(1.0, 1.0, 1.0, 0.78),
+                    0.0,
                 );
             }
+
+            let state = tree.state.downcast_ref::<State>();
+            let hovered = cursor
+                .position_over(Rectangle {
+                    x: full.x,
+                    y: full.y,
+                    width: full.width,
+                    height: axis.height,
+                })
+                .and_then(|point| self.handle_at(axis, point.x));
+            renderer.with_layer(full, |renderer| {
+                for handle in [Handle::Start, Handle::End] {
+                    let live = state.dragging == Some(handle) || hovered == Some(handle);
+                    let bounds = self.handle_bounds(axis, handle);
+                    chevron(
+                        renderer,
+                        bounds.center(),
+                        handle == Handle::Start,
+                        if live { Color::BLACK } else { on_accent },
+                    );
+                }
+            });
         });
     }
 
@@ -582,8 +637,16 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, cosmic::Renderer> for TrackB
         _viewport: &Rectangle,
     ) {
         let full = layout.bounds();
-        let axis = Self::axis(full);
+        let axis = self.axis(full);
         let state = tree.state.downcast_mut::<State>();
+
+        if let Some((aspect, f)) = &self.on_frame_count {
+            let wanted = (axis.width / (TRACK_HEIGHT * aspect.max(0.1))).ceil() as usize;
+            if wanted > 0 && wanted != state.frame_count {
+                state.frame_count = wanted;
+                shell.publish(f(wanted));
+            }
+        }
 
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
@@ -592,7 +655,7 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, cosmic::Renderer> for TrackB
                     return;
                 };
                 let interaction_bounds = Rectangle {
-                    height: TRACK_HEIGHT,
+                    height: axis.height,
                     ..full
                 };
                 if !interaction_bounds.contains(point) {
@@ -696,7 +759,7 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, cosmic::Renderer> for TrackB
         if state.scrubbing {
             return mouse::Interaction::Crosshair;
         }
-        let axis = Self::axis(layout.bounds());
+        let axis = self.axis(layout.bounds());
         cursor
             .position()
             .map_or_else(mouse::Interaction::default, |point| {

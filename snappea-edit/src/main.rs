@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 mod app;
-mod colors;
 mod export;
+mod frames;
 mod localize;
 mod peaks;
+mod save_location;
 mod widgets;
 
 use std::path::PathBuf;

@@ -5844,6 +5844,7 @@ dependencies = [
 name = "snappea-edit"
 version = "1.4.1"
 dependencies = [
+ "dirs",
  "env_logger",
  "i18n-embed",
  "i18n-embed-fl",
@@ -5853,6 +5854,7 @@ dependencies = [
  "log",
  "rfd 0.18.0",
  "rust-embed",
+ "serde",
  "tokio",
  "url",
 ]

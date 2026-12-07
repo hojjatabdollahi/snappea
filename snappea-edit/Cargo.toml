@@ -12,10 +12,12 @@ description = "Video trimmer for the COSMIC desktop"
 workspace = true
 
 [dependencies]
+dirs = "7.0.0"
 env_logger = "0.11"
 libc = "0.2"
 log = "0.4"
 rfd = "0.18"
+serde = { version = "1.0", features = ["derive"] }
 tokio = { version = "1", features = ["rt", "sync", "time"] }
 url = "2"
 i18n-embed = { version = "0.16", features = [
