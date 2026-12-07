@@ -173,6 +173,38 @@ fn toolbar_icon(icon_name: &str, size: u16) -> icon::Icon {
     icon::from_name(icon_name).size(size).icon()
 }
 
+/// COSMIC's selected icon button, as in cosmic-viewer: a plain `Button::Icon` in
+/// every state, plus the selected-state background and an accent glyph when `selected`.
+fn tool_toggle_class(selected: bool) -> cosmic::theme::Button {
+    use cosmic::theme::Button::Icon;
+    use cosmic::widget::button::Catalog;
+    cosmic::theme::Button::Custom {
+        active: Box::new(move |f, t| {
+            apply_selected(Catalog::active(t, f, selected, &Icon), selected, t)
+        }),
+        hovered: Box::new(move |f, t| {
+            apply_selected(Catalog::hovered(t, f, selected, &Icon), selected, t)
+        }),
+        pressed: Box::new(move |f, t| {
+            apply_selected(Catalog::pressed(t, f, selected, &Icon), selected, t)
+        }),
+        disabled: Box::new(move |t| apply_selected(Catalog::disabled(t, &Icon), selected, t)),
+    }
+}
+
+/// `@selected_color` background and `@accent_text_color` glyph over the base style
+fn apply_selected(mut base: button::Style, selected: bool, t: &cosmic::Theme) -> button::Style {
+    if selected {
+        let cosmic = t.cosmic();
+        base.background = Some(Background::Color(
+            cosmic.icon_button.selected_state_color().into(),
+        ));
+        base.icon_color = Some(cosmic.accent_text_color().into());
+        base.text_color = Some(cosmic.accent_text_color().into());
+    }
+    base
+}
+
 /// Helper to create an icon tinted with a custom color (tint applies to SVG icons only)
 pub fn toolbar_icon_colored(icon_name: &str, size: u16, color: Color) -> icon::Icon {
     toolbar_icon(icon_name, size).class(cosmic::theme::Svg::Custom(Rc::new(move |_theme| {
@@ -333,11 +365,7 @@ fn dropdown_value_trigger_maybe<'a, Msg: Clone + 'static>(
 ) -> cosmic::widget::Button<'a, Msg> {
     button::custom(dropdown_value_face(label))
         .selected(selected)
-        .class(if selected {
-            cosmic::theme::Button::Suggested
-        } else {
-            cosmic::theme::Button::Icon
-        })
+        .class(tool_toggle_class(selected))
         .padding([BTN_PADDING, DROPDOWN_PADDING])
         .on_press_maybe(on_press)
 }
@@ -350,11 +378,7 @@ fn dropdown_trigger_maybe<Msg: Clone + 'static>(
 ) -> cosmic::widget::Button<'_, Msg> {
     button::custom(dropdown_face(icon_name))
         .selected(selected)
-        .class(if selected {
-            cosmic::theme::Button::Suggested
-        } else {
-            cosmic::theme::Button::Icon
-        })
+        .class(tool_toggle_class(selected))
         // Vertically the same as a plain button, so the row height does not
         // depend on which tool is armed.
         .padding([BTN_PADDING, DROPDOWN_PADDING])
@@ -412,11 +436,7 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
                     .height(Length::Fixed(BTN_SIZE)),
             )
             .selected(selected)
-            .class(if selected {
-                cosmic::theme::Button::Suggested
-            } else {
-                cosmic::theme::Button::Icon
-            })
+            .class(tool_toggle_class(selected))
             .padding(BTN_PADDING)
             .on_press(msg),
             text::body(tool.label()),
@@ -473,11 +493,7 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
                 .height(Length::Fixed(BTN_SIZE)),
         )
         .selected(annotate.move_mode)
-        .class(if annotate.move_mode {
-            cosmic::theme::Button::Suggested
-        } else {
-            cosmic::theme::Button::Icon
-        })
+        .class(tool_toggle_class(annotate.move_mode))
         .padding(BTN_PADDING)
         .on_press_maybe(annotate.can_move.then_some(annotate.on_move.clone())),
         text::body(fl!("select-annotations")),
@@ -580,11 +596,7 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
     let text_format_dropdown: Element<'a, Msg> = {
         let trigger = tooltip(
             button::custom(dropdown_icon_value_face("font-symbolic"))
-                .class(if annotate.text_format_popup_open {
-                    cosmic::theme::Button::Suggested
-                } else {
-                    cosmic::theme::Button::Icon
-                })
+                .class(tool_toggle_class(annotate.text_format_popup_open))
                 .padding([BTN_PADDING, DROPDOWN_PADDING])
                 .on_press(annotate.on_text_format_popup.clone()),
             text::body(fl!("text-format")),
@@ -1337,11 +1349,7 @@ fn tool_button<Msg: Clone + 'static>(
                 .height(Length::Fixed(BTN_SIZE)),
         )
         .selected(selected)
-        .class(if selected {
-            cosmic::theme::Button::Suggested
-        } else {
-            cosmic::theme::Button::Icon
-        })
+        .class(tool_toggle_class(selected))
         .padding(BTN_PADDING)
         .on_press_maybe(on_press),
         text::body(tip),
@@ -1462,11 +1470,7 @@ fn settings_button<'a, Msg: Clone + 'static>(open: bool, on_press: Msg) -> Eleme
             .align_x(cosmic::iced::core::alignment::Horizontal::Center)
             .align_y(cosmic::iced::core::alignment::Vertical::Center),
         )
-        .class(if open {
-            cosmic::theme::Button::Suggested
-        } else {
-            cosmic::theme::Button::Icon
-        })
+        .class(tool_toggle_class(open))
         .on_press(on_press)
         .padding(BTN_PADDING),
         text::body(fl!("settings")),
@@ -1783,11 +1787,7 @@ fn capture_sections<Msg: Clone + 'static>(t: CaptureToolbar<'_, Msg>) -> Section
         let delay_set = t.capture_delay_secs > 0;
         let trigger = tooltip(
             button::custom(delay_face(t.capture_delay_secs))
-                .class(if t.delay_popup_open {
-                    cosmic::theme::Button::Suggested
-                } else {
-                    cosmic::theme::Button::Icon
-                })
+                .class(tool_toggle_class(t.delay_popup_open))
                 .on_press(t.on_delay_popup.clone())
                 .padding(BTN_PADDING),
             // A delay of zero means no delay. The button opens the menu to set one.
