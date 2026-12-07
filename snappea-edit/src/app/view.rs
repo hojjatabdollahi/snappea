@@ -365,7 +365,8 @@ fn settings_menu(editor: &Editor) -> cosmic::Element<'_, Message> {
     }
 
     let button = widget::button::custom(icon::from_name("view-more-symbolic").size(16).icon())
-        .class(cosmic::theme::Button::Icon);
+        .class(cosmic::theme::Button::Icon)
+        .force_enabled(true);
     menu::bar(vec![menu::Tree::with_children(
         RcElementWrapper::new(cosmic::Element::from(button)),
         trees,
