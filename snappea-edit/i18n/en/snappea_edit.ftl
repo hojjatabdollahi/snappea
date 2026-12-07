@@ -6,6 +6,8 @@ save-as = Save As...
 discard = Discard
 converting = Converting…
 cancel = Cancel
+video-saved = Video saved
+saved-to = Saved to { $path }
 
 save-to-screencasts = Save to Screencasts
 save-to-videos = Save to Videos

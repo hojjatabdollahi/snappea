@@ -3,6 +3,7 @@
 mod view;
 
 use crate::export::{self, Cancel, Codec, Encoder, Format};
+use crate::fl;
 use crate::save_location::{self, SaveLocation};
 use cosmic::app::Task;
 use cosmic::iced::core::image;
@@ -129,6 +130,7 @@ pub enum Message {
     SaveAs,
     SaveAsChosen(Format, Option<Encoder>, Option<PathBuf>),
     Discard,
+    Close,
 }
 
 impl Editor {
@@ -647,7 +649,19 @@ impl Application for Editor {
                     Ok(size) => {
                         log::info!("wrote {} ({size} bytes)", export.out.display());
                         if export.close_when_done {
-                            std::process::exit(0);
+                            let body = fl!("saved-to", path = export.out.display().to_string());
+                            return Task::perform(
+                                async move {
+                                    // A stuck notification service must not keep the editor open.
+                                    let sent = notify(fl!("video-saved"), body);
+                                    if let Ok(Err(e)) =
+                                        tokio::time::timeout(Duration::from_secs(2), sent).await
+                                    {
+                                        log::warn!("cannot show the saved notification: {e}");
+                                    }
+                                },
+                                |()| cosmic::Action::App(Message::Close),
+                            );
                         }
                     }
                     Err(e) => log::error!("export failed: {e}"),
@@ -669,6 +683,7 @@ impl Application for Editor {
                 return self.begin_export(path, format, encoder, false);
             }
             Message::SaveAsChosen(_, _, None) | Message::SaveFolderChosen(None) => {}
+            Message::Close => std::process::exit(0),
             Message::Discard => {
                 let _ = std::fs::remove_file(&self.path);
                 std::process::exit(0);
@@ -692,4 +707,29 @@ impl Application for Editor {
     fn view(&self) -> cosmic::Element<'_, Self::Message> {
         view::view(self)
     }
+}
+
+/// A desktop notification over `org.freedesktop.Notifications`
+async fn notify(summary: String, body: String) -> zbus::Result<()> {
+    let conn = zbus::Connection::session().await?;
+    let hints: std::collections::HashMap<&str, zbus::Variant<'_>> =
+        std::collections::HashMap::new();
+    conn.call_method(
+        Some("org.freedesktop.Notifications"),
+        "/org/freedesktop/Notifications",
+        Some("org.freedesktop.Notifications"),
+        "Notify",
+        &(
+            "SnapPea Edit",
+            0u32,
+            "video-x-generic",
+            summary,
+            body,
+            Vec::<&str>::new(),
+            hints,
+            5000i32,
+        ),
+    )
+    .await?;
+    Ok(())
 }

@@ -20,6 +20,7 @@ rfd = "0.18"
 serde = { version = "1.0", features = ["derive"] }
 tokio = { version = "1", features = ["rt", "sync", "time"] }
 url = "2"
+zbus = { version = "6", default-features = false, features = ["tokio"] }
 i18n-embed = { version = "0.16", features = [
   "fluent-system",
   "desktop-requester",

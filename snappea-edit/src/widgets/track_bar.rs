@@ -36,6 +36,7 @@ const INNER_RADIUS: f32 = 6.0;
 const HANDLE_HIT_RADIUS: f32 = 24.0;
 const DRAG_THRESHOLD: f32 = 3.0;
 const ACTIVE_TINT: f32 = 0.14;
+const SLOT: Color = Color::from_rgb(0.35, 0.35, 0.35);
 const PLAYHEAD_WIDTH: f32 = 2.0;
 const MARKER_RADIUS: f32 = 4.0;
 const CHEVRON_REACH: f32 = 4.0;
@@ -493,7 +494,13 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, cosmic::Renderer> for TrackB
         // A layer draws its quads, then meshes, then images, so every stage
         // that must cover the one before it gets a layer of its own.
         // The full media remains visible, even outside the exported range.
+        let track = Rectangle {
+            x: full.x,
+            width: full.width,
+            ..axis
+        };
         renderer.with_layer(full, |renderer| {
+            fill(renderer, track, SLOT, 0.0);
             self.draw_strip(renderer, axis, axis);
             self.draw_audio(renderer, axis, axis, accent);
         });
@@ -517,7 +524,7 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, cosmic::Renderer> for TrackB
                 dim,
                 0.0,
             );
-            draw_ring(renderer, axis, 0.0, axis, 4.0, surrounding);
+            draw_ring(renderer, track, 0.0, track, OUTER_RADIUS, surrounding);
         });
         // Selected frames, then one even-odd path whose hole is the inner track.
         renderer.with_layer(full, |renderer| {
