@@ -217,11 +217,6 @@ pub struct AnnotateSection<'a, Msg> {
     pub on_text_format_popup: Msg,
     pub text_backdrop_control: Element<'a, Msg>,
     pub stroke_popup_open: bool,
-    /// Whether there is anything to take back, and anything to put back
-    pub can_undo: bool,
-    pub can_redo: bool,
-    pub on_undo: Msg,
-    pub on_redo: Msg,
     /// Whether clicking picks annotations up instead of drawing
     pub move_mode: bool,
     /// Whether there is anything on the capture that could be picked up
@@ -429,34 +424,6 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
         )
         .into()
     };
-
-    // Undo and redo lead the row, as in cosmic-viewer.
-    let history_btn = |icon: &'static str, label: String, enabled: bool, msg: Msg| {
-        tooltip(
-            button::custom(
-                toolbar_icon(icon, ICON_PX)
-                    .width(Length::Fixed(BTN_SIZE))
-                    .height(Length::Fixed(BTN_SIZE)),
-            )
-            .class(cosmic::theme::Button::Icon)
-            .padding(BTN_PADDING)
-            .on_press_maybe(enabled.then_some(msg)),
-            text::body(label),
-            tooltip::Position::Bottom,
-        )
-    };
-    let btn_undo = history_btn(
-        "edit-undo-symbolic",
-        fl!("undo"),
-        annotate.can_undo,
-        annotate.on_undo.clone(),
-    );
-    let btn_redo = history_btn(
-        "edit-redo-symbolic",
-        fl!("redo"),
-        annotate.can_redo,
-        annotate.on_redo.clone(),
-    );
 
     // Pen and highlighter share a slot, like the shapes do, to keep the
     // toolbar narrow.
@@ -698,9 +665,6 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
     swatches = swatches.push(Element::from(picker));
 
     row![
-        btn_undo,
-        btn_redo,
-        group_divider(),
         btn_text,
         btn_freehand,
         btn_pixelate,

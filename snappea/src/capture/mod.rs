@@ -257,16 +257,6 @@ impl AnnotationState {
         self.selected = None;
     }
 
-    #[must_use]
-    pub fn can_undo(&self) -> bool {
-        self.stack.can_undo()
-    }
-
-    #[must_use]
-    pub fn can_redo(&self) -> bool {
-        self.stack.can_redo()
-    }
-
     /// Commit an operation. The new one is never the picked one.
     pub fn commit(&mut self, op: Box<dyn ToolOperation>) {
         self.selected = None;

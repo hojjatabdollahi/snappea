@@ -405,10 +405,6 @@ impl<'a> ScreenshotSelectionWidget<'a> {
                     .on_activate(move |entity| Msg::text(TextAction::BackdropActivated(entity)))
                     .into(),
                     stroke_popup_open: ui.stroke_popup_open,
-                    can_undo: annotations.can_undo(),
-                    can_redo: annotations.can_redo(),
-                    on_undo: Msg::undo(),
-                    on_redo: Msg::redo(),
                     move_mode: ui.move_mode,
                     // A label being typed counts as an annotation. Pressing move commits it first.
                     can_move: text.is_some()
