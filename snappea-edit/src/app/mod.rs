@@ -90,6 +90,7 @@ pub struct Editor {
 
 #[derive(Debug, Clone)]
 pub enum Message {
+    Surface(cosmic::surface::Action<Message>),
     // Trimming
     Seek(f64),
     FlushSeek(u64),
@@ -392,6 +393,9 @@ impl Application for Editor {
 
     fn update(&mut self, message: Self::Message) -> Task<Self::Message> {
         match message {
+            Message::Surface(action) => {
+                return cosmic::task::message(cosmic::Action::Surface(action));
+            }
             Message::Seek(position) => {
                 self.position = position.clamp(0.0, self.duration);
                 self.playing = false;

@@ -373,6 +373,8 @@ fn settings_menu(editor: &Editor) -> cosmic::Element<'_, Message> {
     )])
     .item_height(menu::ItemHeight::Dynamic(40))
     .item_width(menu::ItemWidth::Uniform(280))
+    .window_id_maybe(editor.core.main_window_id())
+    .on_surface_action(Message::Surface)
     .into()
 }
 
