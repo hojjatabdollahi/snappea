@@ -156,13 +156,15 @@ impl ShapeTool {
         Self::Rectangle,
         Self::Block,
         Self::Circle,
-        Self::Arrow,
         Self::Line,
         Self::Star,
     ];
 
     /// The freehand tools, which share a dropdown.
     pub const FREEHAND: &'static [Self] = &[Self::Pen, Self::Highlighter];
+
+    /// The magnifier and pixelate tools, which share a dropdown.
+    pub const LENS: &'static [Self] = &[Self::Magnifier, Self::Pixelate];
 
     /// The shape this tool draws, if it draws one.
     #[must_use]
@@ -338,6 +340,9 @@ pub struct Config {
     /// Which of the pen and the highlighter their shared slot is set to.
     #[serde(default = "default_freehand_choice")]
     pub freehand_choice: ShapeTool,
+    /// Which of the magnifier and pixelate their shared slot is set to.
+    #[serde(default = "default_lens_choice")]
+    pub lens_choice: ShapeTool,
     /// Color for shape annotations
     pub shape_color: AnnotateColor,
     /// Background behind new text labels: none, white or black
@@ -448,11 +453,15 @@ const fn default_shape_thickness() -> f32 {
 }
 
 const fn default_shape_choice() -> ShapeTool {
-    ShapeTool::Arrow
+    ShapeTool::Rectangle
 }
 
 const fn default_freehand_choice() -> ShapeTool {
     ShapeTool::Pen
+}
+
+const fn default_lens_choice() -> ShapeTool {
+    ShapeTool::Magnifier
 }
 
 const fn default_text_font_size() -> f32 {
@@ -550,6 +559,7 @@ impl Default for Config {
             primary_shape_tool: ShapeTool::Arrow,
             shape_choice: default_shape_choice(),
             freehand_choice: default_freehand_choice(),
+            lens_choice: default_lens_choice(),
             shape_color: AnnotateColor::RED,
             text_backdrop: viewer_tools::annotate::TextBackdrop::default(),
             highlighter_thickness: default_highlighter_thickness(),

@@ -228,6 +228,7 @@ pub struct AnnotateSection<'a, Msg> {
     /// picking a highlighter does not reset the shapes slot to a rectangle.
     pub shape_choice: ShapeTool,
     pub freehand_choice: ShapeTool,
+    pub lens_choice: ShapeTool,
     /// The tool actually drawing, if any. `tool` is only the last one chosen.
     pub active_tool: Option<ShapeTool>,
     pub color: AnnotateColor,
@@ -238,6 +239,8 @@ pub struct AnnotateSection<'a, Msg> {
     pub shape_popup_open: bool,
     /// Whether the pen/highlighter dropdown is open
     pub freehand_popup_open: bool,
+    /// Whether the magnifier/pixelate dropdown is open
+    pub lens_popup_open: bool,
     /// Text: the font, size and style popup
     pub text_format_popup_open: bool,
     /// Font family, size and format controls, built by the caller: `dropdown` wants
@@ -260,6 +263,7 @@ pub struct AnnotateSection<'a, Msg> {
     pub on_toggle: Msg,
     pub on_shape_popup: Msg,
     pub on_freehand_popup: Msg,
+    pub on_lens_popup: Msg,
     pub on_stroke_popup: Msg,
     pub on_select_tool: Box<dyn Fn(ShapeTool) -> Msg + 'a>,
     pub on_select_color: Box<dyn Fn(AnnotateColor) -> Msg + 'a>,
@@ -445,44 +449,47 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
         .into()
     };
 
-    // Pen and highlighter share a slot, like the shapes do, to keep the
-    // toolbar narrow.
-    let freehand_tools = ShapeTool::FREEHAND;
-    let shown_freehand = annotate.freehand_choice;
-    let freehand_active = annotate
-        .active_tool
-        .is_some_and(|t| freehand_tools.contains(&t));
-    let btn_freehand: Element<'a, Msg> = {
-        let mut pop = cosmic::widget::popover(dropdown_trigger(
-            shown_freehand.icon_name(),
-            freehand_active,
-            annotate.on_freehand_popup.clone(),
-        ));
-        if annotate.freehand_popup_open {
+    // Tools that share a slot show whichever was picked last, to keep the toolbar narrow.
+    let slot = |tools: &'static [ShapeTool], shown: ShapeTool, open: bool, on_toggle: &Msg| {
+        let active = annotate.active_tool.is_some_and(|t| tools.contains(&t));
+        let mut pop =
+            cosmic::widget::popover(dropdown_trigger(shown.icon_name(), active, on_toggle.clone()));
+        if open {
             let mut list = cosmic::iced::widget::column![].spacing(2);
-            for &tool in freehand_tools {
+            for &tool in tools {
                 list = list.push(dropdown_row(
                     Some(tool.icon_name()),
                     tool.label(),
-                    shown_freehand == tool,
+                    shown == tool,
                     (annotate.on_select_tool)(tool),
                 ));
             }
             pop = pop
                 .popup(popup_panel(list).width(Length::Fixed(180.0)))
                 .position(popup_position)
-                .on_close(annotate.on_freehand_popup.clone());
+                .on_close(on_toggle.clone());
         }
-        pop.into()
+        Element::from(pop)
     };
-    let btn_pixelate = tool_btn(
-        ShapeTool::Pixelate,
-        (annotate.on_select_tool)(ShapeTool::Pixelate),
+    let btn_freehand = slot(
+        ShapeTool::FREEHAND,
+        annotate.freehand_choice,
+        annotate.freehand_popup_open,
+        &annotate.on_freehand_popup,
     );
-    let btn_magnifier = tool_btn(
-        ShapeTool::Magnifier,
-        (annotate.on_select_tool)(ShapeTool::Magnifier),
+    let btn_lens = slot(
+        ShapeTool::LENS,
+        annotate.lens_choice,
+        annotate.lens_popup_open,
+        &annotate.on_lens_popup,
     );
+    let btn_shapes = slot(
+        ShapeTool::SHAPES,
+        annotate.shape_choice,
+        annotate.shape_popup_open,
+        &annotate.on_shape_popup,
+    );
+    let btn_arrow = tool_btn(ShapeTool::Arrow, (annotate.on_select_tool)(ShapeTool::Arrow));
     let btn_text = tool_btn(ShapeTool::Text, (annotate.on_select_tool)(ShapeTool::Text));
 
     // Move is disabled, not hidden, so the buttons beside it do not shift.
@@ -516,34 +523,6 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
         text::body(fl!("delete-annotation")),
         tooltip::Position::Bottom,
     );
-
-    // Shapes dropdown: the geometric tools share one slot, showing whichever
-    // was picked last.
-    let shape_tools = ShapeTool::SHAPES;
-    let shown_shape = annotate.shape_choice;
-    let shape_active = annotate
-        .active_tool
-        .is_some_and(|t| shape_tools.contains(&t));
-    let mut shapes = cosmic::widget::popover(dropdown_trigger(
-        shown_shape.icon_name(),
-        shape_active,
-        annotate.on_shape_popup.clone(),
-    ));
-    if annotate.shape_popup_open {
-        let mut list = cosmic::iced::widget::column![].spacing(2);
-        for &tool in shape_tools {
-            list = list.push(dropdown_row(
-                Some(tool.icon_name()),
-                tool.label(),
-                shown_shape == tool,
-                (annotate.on_select_tool)(tool),
-            ));
-        }
-        shapes = shapes
-            .popup(popup_panel(list).width(Length::Fixed(180.0)))
-            .position(popup_position)
-            .on_close(annotate.on_shape_popup.clone());
-    }
 
     // A filled shape has no outline to widen, so the width dropdown is disabled for it.
     let width_applies = annotate
@@ -677,14 +656,14 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
     swatches = swatches.push(Element::from(picker));
 
     row![
-        btn_text,
-        btn_freehand,
-        btn_pixelate,
-        btn_magnifier,
-        Element::from(shapes),
-        group_divider(),
         btn_move,
         btn_delete,
+        group_divider(),
+        btn_lens,
+        btn_text,
+        btn_freehand,
+        btn_arrow,
+        btn_shapes,
         group_divider(),
         if text_armed {
             text_format_dropdown

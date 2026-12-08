@@ -142,7 +142,7 @@ impl AnnotationState {
         let any = op.as_any();
         Some(if let Some(s) = any.downcast_ref::<ShapeOperation>() {
             Picked {
-                tool: ShapeTool::SHAPES
+                tool: ShapeTool::ALL
                     .iter()
                     .copied()
                     .find(|t| t.shape_kind() == Some(s.kind))?,
@@ -518,9 +518,12 @@ pub struct UiState {
     /// Which shape and which freehand tool their dropdowns are set to.
     pub shape_choice: ShapeTool,
     pub freehand_choice: ShapeTool,
+    pub lens_choice: ShapeTool,
     pub shape_popup_open: bool,
     /// Pen/highlighter dropdown
     pub freehand_popup_open: bool,
+    /// Magnifier/pixelate dropdown
+    pub lens_popup_open: bool,
     /// Format for the next text label, and for the one being typed.
     pub text_format: viewer_tools::annotate::TextFormat,
     /// The font/size/style popup
@@ -609,6 +612,8 @@ impl UiState {
             freehand_choice: config.freehand_choice.or_first_of(ShapeTool::FREEHAND),
             shape_popup_open: false,
             freehand_popup_open: false,
+            lens_choice: config.lens_choice.or_first_of(ShapeTool::LENS),
+            lens_popup_open: false,
             text_format: viewer_tools::annotate::TextFormat {
                 backdrop: config.text_backdrop,
                 ..Default::default()
@@ -656,6 +661,7 @@ impl UiState {
     pub const fn close_all_popups(&mut self) {
         self.shape_popup_open = false;
         self.freehand_popup_open = false;
+        self.lens_popup_open = false;
         self.text_format_popup_open = false;
         self.delay_popup_open = false;
         self.stroke_popup_open = false;

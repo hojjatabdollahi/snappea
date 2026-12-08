@@ -247,6 +247,7 @@ impl<'a> ScreenshotSelectionWidget<'a> {
                     || ui.move_mode
                     || ui.shape_popup_open
                     || ui.freehand_popup_open
+                    || ui.lens_popup_open
                     || ui.settings_drawer_open,
                 ui.magnifier_enabled,
                 ui.is_recording,
@@ -330,10 +331,11 @@ impl<'a> ScreenshotSelectionWidget<'a> {
                     active: ui.annotate_mode,
                     shape_choice: ui.shape_choice,
                     freehand_choice: ui.freehand_choice,
+                    lens_choice: ui.lens_choice,
                     active_tool: if let Some(p) = picked {
                         Some(p.tool)
                     } else if let Some(kind) = annotations.shape_mode {
-                        crate::config::ShapeTool::SHAPES
+                        crate::config::ShapeTool::ALL
                             .iter()
                             .copied()
                             .find(|t| t.shape_kind() == Some(kind))
@@ -366,6 +368,7 @@ impl<'a> ScreenshotSelectionWidget<'a> {
                     ),
                     shape_popup_open: ui.shape_popup_open,
                     freehand_popup_open: ui.freehand_popup_open,
+                    lens_popup_open: ui.lens_popup_open,
                     text_format_popup_open: ui.text_format_popup_open,
                     // Built here: `dropdown` wants a `Send + Sync` closure the generic toolbar cannot offer.
                     font_family_picker: {
@@ -414,6 +417,7 @@ impl<'a> ScreenshotSelectionWidget<'a> {
                     on_toggle: Msg::annotate_mode_toggle(),
                     on_shape_popup: Msg::toggle_shape_popup(),
                     on_freehand_popup: Msg::toggle_freehand_popup(),
+                    on_lens_popup: Msg::toggle_lens_popup(),
                     on_stroke_popup: Msg::toggle_stroke_popup(),
                     on_select_tool: Box::new(Msg::set_shape_tool),
                     on_select_color: Box::new(Msg::set_shape_color),
@@ -601,6 +605,7 @@ impl<'a> ScreenshotSelectionWidget<'a> {
             text_editing: text.and_then(|edit| edit.editing),
             popover_open: ui.shape_popup_open
                 || ui.freehand_popup_open
+                || ui.lens_popup_open
                 || ui.stroke_popup_open
                 || ui.font_popup_open
                 || ui.delay_popup_open
@@ -1079,6 +1084,8 @@ impl cosmic::iced::core::Widget<Msg, cosmic::Theme, cosmic::Renderer>
                 Some(Msg::close_shape_popup())
             } else if ui.freehand_popup_open {
                 Some(Msg::close_freehand_popup())
+            } else if ui.lens_popup_open {
+                Some(Msg::close_lens_popup())
             } else if ui.stroke_popup_open {
                 Some(Msg::close_stroke_popup())
             } else if ui.font_popup_open {
@@ -1320,7 +1327,7 @@ impl cosmic::iced::core::Widget<Msg, cosmic::Theme, cosmic::Renderer>
                                     Msg::select_annotation(Some(index)),
                                 ])
                             } else if let Some(shape) = any.downcast_ref::<ShapeOperation>() {
-                                crate::config::ShapeTool::SHAPES
+                                crate::config::ShapeTool::ALL
                                     .iter()
                                     .copied()
                                     .find(|tool| tool.shape_kind() == Some(shape.kind))
