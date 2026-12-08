@@ -472,34 +472,6 @@ fn restore_last_capture(app: &App, capture: &mut Capture) {
 }
 
 pub fn start(app: &mut App, capture: Capture) -> cosmic::Task<crate::app::Msg> {
-    let session = open(app, capture);
-    cosmic::Task::batch([session, fill_windows(app)])
-}
-
-/// The window list comes from the compositor on its own time
-fn fill_windows(app: &App) -> cosmic::Task<crate::app::Msg> {
-    if app
-        .capture
-        .as_ref()
-        .is_none_or(|c| !c.ui.click_selects_window || !c.windows.is_empty())
-    {
-        return cosmic::Task::none();
-    }
-    let helper = app.wayland_helper.clone();
-    cosmic::Task::perform(
-        async move {
-            let waited = helper.clone();
-            let _ = tokio::task::spawn_blocking(move || {
-                waited.wait_for_toplevels(std::time::Duration::from_secs(2))
-            })
-            .await;
-            crate::capture::windows(&helper, true)
-        },
-        crate::app::Msg::WindowsReady,
-    )
-}
-
-fn open(app: &mut App, capture: Capture) -> cosmic::Task<crate::app::Msg> {
     if app.outputs.len() != capture.output_images.len() {
         log::warn!(
             "Screenshot output count mismatch: {} outputs vs {} images, proceeding anyway (monitor reconnect?)",

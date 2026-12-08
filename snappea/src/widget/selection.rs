@@ -239,7 +239,6 @@ impl<'a> ScreenshotSelectionWidget<'a> {
                 r,
                 drag_state,
                 move |s, r| Msg::choice(Choice::Rectangle(r, s)),
-                Msg::window_at,
                 Msg::set_move_offset,
                 screenshot_image,
                 image_scale,
@@ -900,32 +899,6 @@ impl cosmic::iced::core::Widget<Msg, cosmic::Theme, cosmic::Renderer>
                 (viewport.width - approx_w) / 2.0,
                 24.0,
                 cosmic::iced::Color::from_rgb(0.95, 0.6, 0.1),
-                8.0,
-            );
-        }
-
-        if let Some((title, _)) = &self.ui.window_title
-            && let Choice::Rectangle(r, _) = &self.choice
-            && self.output_rect.contains(r.left, r.top)
-        {
-            let title = if title.chars().count() > 60 {
-                format!("{}...", title.chars().take(57).collect::<String>())
-            } else {
-                title.clone()
-            };
-            let approx_w = (title.len() as f32 * 16.0).mul_add(0.55, 32.0);
-            let approx_h = 16.0_f32.mul_add(1.4, 20.0);
-            // Inside the window, centered just below its top edge, kept on screen.
-            let left = (r.left - self.output_rect.left) as f32;
-            let top = (r.top - self.output_rect.top) as f32;
-            let x = (r.width() as f32 - approx_w).mul_add(0.5, left);
-            draw_status_badge(
-                renderer,
-                viewport,
-                &title,
-                x.clamp(0.0, (viewport.width - approx_w).max(0.0)),
-                (top + 12.0).clamp(0.0, (viewport.height - approx_h).max(0.0)),
-                theme.cosmic().accent_color().into(),
                 8.0,
             );
         }

@@ -534,13 +534,10 @@ pub struct UiState {
     pub text_font_size: f32,
     /// Whether a second Escape will discard the screenshot. Armed when work would be lost.
     pub exit_armed: bool,
-    /// The title of the selected window
-    pub window_title: Option<(String, Instant)>,
     pub primary_redact_tool: RedactTool,
     pub pixelation_block_size: u32,
     /// Scan a selection for QR codes as soon as it is made
     pub recognize_qr_codes: bool,
-    pub click_selects_window: bool,
     /// Whether `tesseract` is installed, checked once per session.
     pub tesseract_available: bool,
     /// Magnifier annotation tool: zoom level (1.5-10.0)
@@ -622,11 +619,9 @@ impl UiState {
             highlighter_thickness: config.highlighter_thickness,
             text_font_size: config.text_font_size,
             exit_armed: false,
-            window_title: None,
             primary_redact_tool: config.primary_redact_tool,
             pixelation_block_size: config.pixelation_block_size,
             recognize_qr_codes: config.recognize_qr_codes,
-            click_selects_window: config.click_selects_window,
             tesseract_available: detect::is_tesseract_available(),
             magnifier_magnification: config.magnifier_magnification,
             magnifier_ring_width: config.magnifier_ring_width,
@@ -829,61 +824,10 @@ mod toolbar_anim_tests {
     }
 }
 
-/// A window's geometry (global logical), whether it is the active one, and its title.
-pub type Window = (Rect, bool, String);
-
-/// Every window on the workspaces showing right now, minimized ones left out.
-pub fn windows(helper: &crate::wayland::WaylandHelper, enabled: bool) -> Vec<Window> {
-    use cosmic_protocols::toplevel_info::v1::client::zcosmic_toplevel_handle_v1::State;
-
-    // The `click_selects_window` setting
-    if !enabled {
-        return Vec::new();
-    }
-    let active = helper.active_workspaces();
-    let mut windows = Vec::new();
-    for info in helper.toplevel_infos() {
-        let shown = info.workspace.is_empty() || info.workspace.iter().any(|w| active.contains(w));
-        if info.state.contains(&State::Minimized) || !shown {
-            continue;
-        }
-        for (output, g) in &info.geometry {
-            // cosmic-comp reports the geometry relative to the output
-            let Some((ox, oy)) = helper.output_info(output).and_then(|o| o.logical_position) else {
-                continue;
-            };
-            let rect = Rect {
-                left: ox + g.x,
-                top: oy + g.y,
-                right: ox + g.x + g.width,
-                bottom: oy + g.y + g.height,
-            };
-            windows.push((
-                rect,
-                info.state.contains(&State::Activated),
-                info.title.clone(),
-            ));
-        }
-    }
-    windows
-}
-
-/// The window to select for a click at `(x, y)`
-#[must_use]
-pub fn window_at(x: i32, y: i32, windows: &[Window], current: Option<Rect>) -> Option<&Window> {
-    let mut under: Vec<&Window> = windows.iter().filter(|(w, ..)| w.contains(x, y)).collect();
-    under.sort_by_key(|(w, active, _)| (!active, w.width() * w.height()));
-    let next = current
-        .and_then(|c| under.iter().position(|(w, ..)| *w == c))
-        .map_or(0, |i| (i + 1) % under.len());
-    under.get(next).copied()
-}
-
 #[derive(Clone, Debug)]
 pub struct Capture {
     pub portal: PortalContext,
     pub output_images: HashMap<String, ScreenshotImage>,
-    pub windows: Vec<Window>,
     pub detection: DetectionState,
     pub annotations: AnnotationState,
     pub selection: Selection,
@@ -895,13 +839,11 @@ impl Capture {
     pub fn new(
         portal: PortalContext,
         output_images: HashMap<String, ScreenshotImage>,
-        windows: Vec<Window>,
         config: &Config,
     ) -> Self {
         Self {
             portal,
             output_images,
-            windows,
             detection: DetectionState::default(),
             annotations: AnnotationState::default(),
             selection: Selection::default(),
@@ -933,7 +875,6 @@ impl Capture {
         self.clear_annotations();
         self.detection.clear();
         self.close_all_popups();
-        self.ui.window_title = None;
     }
 
     /// Disable all drawing modes without clearing annotations
