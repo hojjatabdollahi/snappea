@@ -3,6 +3,37 @@
 All notable changes to SnapPea are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.5.0] - 2026-12-07
+
+### Added
+
+- Video editor: frame thumbnails on the track, a separate audio waveform lane, and a compact layout for narrow windows.
+- Video editor: export settings moved into the settings menu.
+- Video editor: Save closes the editor and shows a notification.
+
+### Changed
+
+- Annotation toolbar reordered.
+- Undo/redo buttons removed from the toolbar. Ctrl+Z and Ctrl+Shift+Z still work.
+- Fixed some icons/color and polished the UI.
+
+### Removed
+
+- Clicking a window in region mode no longer selects it. The `click_selects_window` config key is gone.
+
+## [1.4.1] - 2026-11-18
+
+### Added
+
+- Open the UI in a chosen mode from the CLI and D-Bus.
+- Builds for Pop!_OS 26.04.
+
+## [1.4.0] - 2026-11-12
+
+### Changed
+
+- Updated libcosmic, zbus and cosmic-client-toolkit.
+
 ## [1.3.0] - 2026-10-30
 
 ### Added

@@ -5822,7 +5822,7 @@ dependencies = [
 
 [[package]]
 name = "snappea"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5864,7 +5864,7 @@ dependencies = [
 
 [[package]]
 name = "snappea-edit"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "dirs",
  "env_logger",
