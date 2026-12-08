@@ -3,7 +3,10 @@
 mod view;
 
 use crate::export::{self, Cancel, Codec, Encoder, Format};
+use crate::fl;
+use crate::save_location::{self, SaveLocation};
 use cosmic::app::Task;
+use cosmic::iced::core::image;
 use cosmic::{Application, executor};
 use iced_video_player::Video;
 use std::path::PathBuf;
@@ -14,6 +17,8 @@ pub const SPEED_OPTIONS: &[f64] = &[0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 4.0];
 /// limit preview seeks so scrubbing cannot build a `GStreamer` backlog
 const SEEK_PREVIEW_INTERVAL: Duration = Duration::from_millis(50);
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(120);
+/// wait for a resize to settle down
+const FRAMES_DEBOUNCE: Duration = Duration::from_millis(250);
 
 pub struct Flags {
     pub path: PathBuf,
@@ -28,6 +33,7 @@ struct Export {
     ticks: u32,
     out: PathBuf,
     cancel: Cancel,
+    close_when_done: bool,
 }
 
 pub struct Editor {
@@ -42,15 +48,22 @@ pub struct Editor {
     speed: f64,
     playing: bool,
     dragging: bool,
+    /// silences the preview only
+    muted: bool,
+    /// keep the audio in the export and on the track
     audio: bool,
+    audio_lane: bool,
+    save_location: SaveLocation,
+    custom_save_path: String,
 
     /// Latest scrub position to be sent to `GStreamer`
     pending_seek: Option<f64>,
     seek_scheduled: bool,
     seek_generation: u64,
 
-    /// for the timeline readability
-    frame_colors: Vec<[u8; 3]>,
+    frames: Vec<image::Handle>,
+    frame_count: usize,
+    frames_generation: u64,
     /// the audio overlay's bars, empty when the file has no audio
     peaks: Vec<f32>,
 
@@ -61,38 +74,48 @@ pub struct Editor {
     /// Encoders that work here, `Encoder::fallback` until the probe finishes
     encoders: Vec<Encoder>,
 
-    /// Chosen in the export drawer. Save and Save As keep the source's container.
-    format: Format,
-    /// `None` for GIF
+    /// Chosen in the settings menu, `None` keeps the source's. Save always keeps it.
+    format: Option<Format>,
+    /// Chosen in the settings menu, `None` picks one: see `out_encoder`
     encoder: Option<Encoder>,
     /// index into `export::QUALITY_LEVELS`
     quality: usize,
     /// indices into `export::GIF_FPS` and `GIF_SCALE`
     gif_fps: usize,
     gif_scale: usize,
+    /// index into `export::VIDEO_FPS`
+    video_fps: usize,
     gifski: bool,
 }
 
 #[derive(Debug, Clone)]
 pub enum Message {
+    Surface(cosmic::surface::Action<Message>),
     // Trimming
     Seek(f64),
     FlushSeek(u64),
     SeekReleased,
     TrimChanged(f64, f64),
     TrimReleased,
-    ColorsExtracted(Vec<[u8; 3]>),
+    FrameCount(usize),
+    ExtractFrames(u64),
+    FramesExtracted(u64, Vec<image::Handle>),
     PeaksExtracted(Vec<f32>),
     // Speed
     SetSpeed(usize),
     // Playback
     TogglePlay,
-    ToggleAudio,
     NewFrame,
     DurationChanged(Duration),
     EndOfStream,
-    // Export drawer
-    ToggleExportDrawer,
+    ToggleMute,
+    SetAudio(bool),
+    ToggleAudioLane,
+    SetSaveLocation(SaveLocation),
+    BrowseSaveFolder,
+    SaveFolderChosen(Option<PathBuf>),
+    SetVideoFps(usize),
+    // Settings menu
     SetFormat(usize),
     SetEncoder(usize),
     SetQuality(usize),
@@ -106,9 +129,9 @@ pub enum Message {
     // Actions
     Save,
     SaveAs,
-    Export,
     SaveAsChosen(Format, Option<Encoder>, Option<PathBuf>),
     Discard,
+    Close,
 }
 
 impl Editor {
@@ -121,6 +144,31 @@ impl Editor {
     /// Smallest meaningful trim span, one frame of the loaded video
     fn frame_duration(&self) -> f64 {
         1.0 / self.video.framerate().max(1.0)
+    }
+
+    /// Width over height of the video, 16:9 until it is known
+    fn frame_aspect(&self) -> f32 {
+        let (w, h) = self.video.size();
+        if w > 0 && h > 0 {
+            w as f32 / h as f32
+        } else {
+            16.0 / 9.0
+        }
+    }
+
+    /// snappea's video folder
+    fn save_path(&self) -> Option<PathBuf> {
+        let dir = self.save_location.dir().or_else(|| {
+            (!self.custom_save_path.is_empty()).then(|| PathBuf::from(&self.custom_save_path))
+        });
+        let Some(dir) = dir else {
+            return Some(self.path.clone());
+        };
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            log::error!("cannot create {}: {e}", dir.display());
+            return None;
+        }
+        Some(save_location::output_path(&self.path, &dir))
     }
 
     fn source_format(&self) -> Format {
@@ -141,6 +189,34 @@ impl Editor {
             .find(|e| Some(e.kind.codec()) == self.source_codec)
             .or_else(|| self.encoders_for(format).next())
             .cloned()
+    }
+
+    /// Whether saving as `format` re-encodes the video, which is when Quality applies
+    fn re_encodes(&self, format: Format) -> bool {
+        self.out_encoder(format).is_some_and(|encoder| {
+            !export::copies(
+                self.source_codec,
+                format,
+                &encoder,
+                self.trim_start,
+                self.speed,
+                export::VIDEO_FPS[self.video_fps],
+            )
+        })
+    }
+
+    /// The container Save As writes
+    fn out_format(&self) -> Format {
+        self.format.unwrap_or_else(|| self.source_format())
+    }
+
+    /// The chosen encoder while `format` can hold it, else the default. `None` for GIF.
+    fn out_encoder(&self, format: Format) -> Option<Encoder> {
+        self.encoder
+            .as_ref()
+            .and_then(|chosen| self.encoders_for(format).find(|e| e.kind == chosen.kind))
+            .cloned()
+            .or_else(|| self.default_encoder(format))
     }
 
     /// Asks where to write a `format` file, defaulting next to the source
@@ -171,6 +247,7 @@ impl Editor {
         out: PathBuf,
         format: Format,
         encoder: Option<Encoder>,
+        close_when_done: bool,
     ) -> Task<Message> {
         if self.export.is_some() {
             return Task::none();
@@ -191,6 +268,7 @@ impl Editor {
             ticks: 0,
             out: out.clone(),
             cancel: cancel.clone(),
+            close_when_done,
         });
 
         let req = export::Request {
@@ -206,6 +284,7 @@ impl Editor {
             encoder,
             quality: self.quality,
             fps: export::GIF_FPS[self.gif_fps],
+            video_fps: export::VIDEO_FPS[self.video_fps],
             scale: export::GIF_SCALE[self.gif_scale],
             gifski: self.gifski,
             audio: self.audio && !self.peaks.is_empty(),
@@ -253,16 +332,6 @@ impl Application for Editor {
         core.set_header_title(title.clone());
         let title_task = core.set_title(None, title);
 
-        let color_path = flags.path.clone();
-        let colors_task = Task::perform(
-            async move {
-                tokio::task::spawn_blocking(move || crate::colors::extract(&color_path, duration))
-                    .await
-                    .unwrap_or_default()
-            },
-            |colors| cosmic::Action::App(Message::ColorsExtracted(colors)),
-        );
-
         let peaks_path = flags.path.clone();
         let peaks_task = Task::perform(
             async move {
@@ -282,11 +351,12 @@ impl Application for Editor {
             |encoders| cosmic::Action::App(Message::EncodersProbed(encoders)),
         );
 
-        let mut editor = Self {
+        let (save_location, custom_save_path) = save_location::load();
+        let editor = Self {
             core,
             source_codec: export::source_codec(&flags.path),
             encoders: Encoder::fallback(),
-            format: Format::from_path(&flags.path),
+            format: None,
             encoder: None,
             path: flags.path,
             video,
@@ -298,28 +368,34 @@ impl Application for Editor {
             speed: 1.0,
             playing: false,
             dragging: false,
+            muted: false,
             audio: true,
+            audio_lane: true,
+            save_location,
+            custom_save_path,
             pending_seek: None,
             seek_scheduled: false,
             seek_generation: 0,
-            frame_colors: Vec::new(),
+            frames: Vec::new(),
+            frame_count: 0,
+            frames_generation: 0,
             peaks: Vec::new(),
             export: None,
             export_generation: 0,
             quality: 1,
             gif_fps: 1,
             gif_scale: 0,
+            video_fps: 0,
             gifski: export::gifski_available(),
         };
-        editor.encoder = editor.default_encoder(editor.format);
-        (
-            editor,
-            Task::batch([title_task, colors_task, peaks_task, probe_task]),
-        )
+        (editor, Task::batch([title_task, peaks_task, probe_task]))
     }
 
     fn update(&mut self, message: Self::Message) -> Task<Self::Message> {
         match message {
+            Message::Surface(action) => {
+                return cosmic::task::message(cosmic::Action::Surface(action));
+            }
             Message::Seek(position) => {
                 self.position = position.clamp(0.0, self.duration);
                 self.playing = false;
@@ -379,15 +455,82 @@ impl Application for Editor {
                     .video
                     .seek(Duration::from_secs_f64(self.position), true);
             }
-            Message::ColorsExtracted(colors) => self.frame_colors = colors,
+            Message::FrameCount(count) => {
+                if count == self.frame_count {
+                    return Task::none();
+                }
+                self.frame_count = count;
+                self.frames_generation = self.frames_generation.wrapping_add(1);
+                let generation = self.frames_generation;
+                return Task::perform(
+                    async move {
+                        tokio::time::sleep(FRAMES_DEBOUNCE).await;
+                        generation
+                    },
+                    |generation| cosmic::Action::App(Message::ExtractFrames(generation)),
+                );
+            }
+            Message::ExtractFrames(generation) => {
+                if generation != self.frames_generation {
+                    return Task::none();
+                }
+                let (path, duration, count) = (self.path.clone(), self.duration, self.frame_count);
+                let aspect = self.frame_aspect();
+                return Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || {
+                            crate::frames::extract(&path, duration, count, aspect)
+                                .into_iter()
+                                .map(|(w, h, px)| image::Handle::from_rgba(w, h, px))
+                                .collect()
+                        })
+                        .await
+                        .unwrap_or_default()
+                    },
+                    move |frames| cosmic::Action::App(Message::FramesExtracted(generation, frames)),
+                );
+            }
+            Message::FramesExtracted(generation, frames) => {
+                // Keep the old tiles if a newer count is pending or this run failed.
+                if generation == self.frames_generation && !frames.is_empty() {
+                    self.frames = frames;
+                }
+            }
             Message::PeaksExtracted(peaks) => {
                 log::debug!("{} audio peaks", peaks.len());
                 self.peaks = peaks;
             }
 
-            Message::ToggleAudio => {
-                self.audio = !self.audio;
-                self.video.set_muted(!self.audio);
+            Message::ToggleMute => {
+                self.muted = !self.muted;
+                self.video.set_muted(self.muted || !self.audio);
+            }
+            Message::SetAudio(keep) => {
+                self.audio = keep;
+                self.video.set_muted(self.muted || !self.audio);
+            }
+            Message::ToggleAudioLane => self.audio_lane = !self.audio_lane,
+            Message::SetSaveLocation(location) => {
+                self.save_location = location;
+                save_location::store(location, self.custom_save_path.clone());
+            }
+            Message::BrowseSaveFolder => {
+                return Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .pick_folder()
+                            .await
+                            .map(|f| f.path().to_path_buf())
+                    },
+                    |dir| cosmic::Action::App(Message::SaveFolderChosen(dir)),
+                );
+            }
+            Message::SaveFolderChosen(Some(dir)) => {
+                self.custom_save_path = dir.to_string_lossy().into_owned();
+                return self.update(Message::SetSaveLocation(SaveLocation::Custom));
+            }
+            Message::SetVideoFps(index) => {
+                self.video_fps = index.min(export::VIDEO_FPS.len() - 1);
             }
             Message::SetSpeed(index) => {
                 self.speed = SPEED_OPTIONS[index.min(SPEED_OPTIONS.len() - 1)];
@@ -449,19 +592,18 @@ impl Application for Editor {
                 }
             }
 
-            Message::ToggleExportDrawer => {
-                let show = !self.core.window.show_context;
-                self.core.set_show_context(show);
-            }
+            // Index 0 is Keep / Auto, the rest follow the lists.
             Message::SetFormat(index) => {
-                self.format = Format::ALL[index.min(Format::ALL.len() - 1)];
-                self.encoder = self.default_encoder(self.format);
+                self.format = index
+                    .checked_sub(1)
+                    .and_then(|i| Format::ALL.get(i))
+                    .copied();
             }
             Message::SetEncoder(index) => {
-                let encoder = self.encoders_for(self.format).nth(index).cloned();
-                if encoder.is_some() {
-                    self.encoder = encoder;
-                }
+                self.encoder = index
+                    .checked_sub(1)
+                    .and_then(|i| self.encoders_for(self.out_format()).nth(i))
+                    .cloned();
             }
             Message::SetQuality(index) => self.quality = index.min(export::QUALITY_LEVELS - 1),
             Message::EncodersProbed(encoders) => {
@@ -469,12 +611,6 @@ impl Application for Editor {
                 if !encoders.is_empty() {
                     self.encoders = encoders;
                 }
-                let kept = self.encoder.as_ref().and_then(|chosen| {
-                    self.encoders_for(self.format)
-                        .find(|e| e.kind == chosen.kind)
-                        .cloned()
-                });
-                self.encoder = kept.or_else(|| self.default_encoder(self.format));
             }
             Message::SetGifFps(index) => self.gif_fps = index.min(export::GIF_FPS.len() - 1),
             Message::SetGifScale(index) => {
@@ -514,26 +650,44 @@ impl Application for Editor {
                 };
                 let _ = std::fs::remove_file(&export.progress_file);
                 match result {
-                    Ok(size) => log::info!("wrote {} ({size} bytes)", export.out.display()),
+                    Ok(size) => {
+                        log::info!("wrote {} ({size} bytes)", export.out.display());
+                        if export.close_when_done {
+                            let body = fl!("saved-to", path = export.out.display().to_string());
+                            return Task::perform(
+                                async move {
+                                    // A stuck notification service must not keep the editor open.
+                                    let sent = notify(fl!("video-saved"), body);
+                                    if let Ok(Err(e)) =
+                                        tokio::time::timeout(Duration::from_secs(2), sent).await
+                                    {
+                                        log::warn!("cannot show the saved notification: {e}");
+                                    }
+                                },
+                                |()| cosmic::Action::App(Message::Close),
+                            );
+                        }
+                    }
                     Err(e) => log::error!("export failed: {e}"),
                 }
             }
 
             Message::Save => {
-                let out = self.path.clone();
+                let Some(out) = self.save_path() else {
+                    return Task::none();
+                };
                 let format = self.source_format();
-                let encoder = self.default_encoder(format);
-                return self.begin_export(out, format, encoder);
+                return self.begin_export(out, format, self.out_encoder(format), true);
             }
             Message::SaveAs => {
-                let format = self.source_format();
-                return self.save_dialog(format, self.default_encoder(format));
+                let format = self.out_format();
+                return self.save_dialog(format, self.out_encoder(format));
             }
-            Message::Export => return self.save_dialog(self.format, self.encoder.clone()),
             Message::SaveAsChosen(format, encoder, Some(path)) => {
-                return self.begin_export(path, format, encoder);
+                return self.begin_export(path, format, encoder, false);
             }
-            Message::SaveAsChosen(_, _, None) => {}
+            Message::SaveAsChosen(_, _, None) | Message::SaveFolderChosen(None) => {}
+            Message::Close => std::process::exit(0),
             Message::Discard => {
                 let _ = std::fs::remove_file(&self.path);
                 std::process::exit(0);
@@ -550,13 +704,6 @@ impl Application for Editor {
         }
     }
 
-    fn context_drawer(&self) -> Option<cosmic::app::context_drawer::ContextDrawer<'_, Message>> {
-        self.core
-            .window
-            .show_context
-            .then(|| view::export_drawer(self))
-    }
-
     fn dialog(&self) -> Option<cosmic::Element<'_, Self::Message>> {
         view::dialog(self)
     }
@@ -564,4 +711,29 @@ impl Application for Editor {
     fn view(&self) -> cosmic::Element<'_, Self::Message> {
         view::view(self)
     }
+}
+
+/// A desktop notification over `org.freedesktop.Notifications`
+async fn notify(summary: String, body: String) -> zbus::Result<()> {
+    let conn = zbus::Connection::session().await?;
+    let hints: std::collections::HashMap<&str, zbus::Variant<'_>> =
+        std::collections::HashMap::new();
+    conn.call_method(
+        Some("org.freedesktop.Notifications"),
+        "/org/freedesktop/Notifications",
+        Some("org.freedesktop.Notifications"),
+        "Notify",
+        &(
+            "SnapPea Edit",
+            0u32,
+            "video-x-generic",
+            summary,
+            body,
+            Vec::<&str>::new(),
+            hints,
+            5000i32,
+        ),
+    )
+    .await?;
+    Ok(())
 }

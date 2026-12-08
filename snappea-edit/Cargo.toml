@@ -1,6 +1,6 @@
 [package]
 name = "snappea-edit"
-version = "1.4.1"
+version = "1.5.0"
 edition.workspace = true
 rust-version = "1.93"
 authors.workspace = true
@@ -12,12 +12,15 @@ description = "Video trimmer for the COSMIC desktop"
 workspace = true
 
 [dependencies]
+dirs = "7.0.0"
 env_logger = "0.11"
 libc = "0.2"
 log = "0.4"
 rfd = "0.18"
+serde = { version = "1.0", features = ["derive"] }
 tokio = { version = "1", features = ["rt", "sync", "time"] }
 url = "2"
+zbus = { version = "6", default-features = false, features = ["tokio"] }
 i18n-embed = { version = "0.16", features = [
   "fluent-system",
   "desktop-requester",

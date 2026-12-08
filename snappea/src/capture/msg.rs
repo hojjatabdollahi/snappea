@@ -86,6 +86,7 @@ pub enum ToolMsg {
     CycleShapeTool,
     ShapePopup(ToolPopupAction),
     FreehandPopup(ToolPopupAction),
+    LensPopup(ToolPopupAction),
     DelayPopup(ToolPopupAction),
     StrokePopup(ToolPopupAction),
     FontPopup(ToolPopupAction),
@@ -130,8 +131,6 @@ pub enum ActionMsg {
     ToggleRecordingAnnotation,
     ToggleCaptureMode(bool),
     Choice(Choice),
-    WindowAt(i32, i32),
-    WindowTitleExpired(Instant),
     OutputChanged(WlOutput),
     OpenUrl(String),
 }
@@ -304,6 +303,12 @@ impl Msg {
     pub const fn close_freehand_popup() -> Self {
         Self::Tool(ToolMsg::FreehandPopup(ToolPopupAction::Close))
     }
+    pub const fn toggle_lens_popup() -> Self {
+        Self::Tool(ToolMsg::LensPopup(ToolPopupAction::Toggle))
+    }
+    pub const fn close_lens_popup() -> Self {
+        Self::Tool(ToolMsg::LensPopup(ToolPopupAction::Close))
+    }
     pub const fn close_stroke_popup() -> Self {
         Self::Tool(ToolMsg::StrokePopup(ToolPopupAction::Close))
     }
@@ -361,12 +366,6 @@ impl Msg {
     }
     pub const fn choice(c: Choice) -> Self {
         Self::Action(ActionMsg::Choice(c))
-    }
-    pub const fn window_at(x: i32, y: i32) -> Self {
-        Self::Action(ActionMsg::WindowAt(x, y))
-    }
-    pub const fn window_title_expired(shown: Instant) -> Self {
-        Self::Action(ActionMsg::WindowTitleExpired(shown))
     }
     pub const fn output_changed(output: WlOutput) -> Self {
         Self::Action(ActionMsg::OutputChanged(output))

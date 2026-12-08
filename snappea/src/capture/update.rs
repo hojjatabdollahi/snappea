@@ -120,7 +120,8 @@ pub const fn ends_text_edit(msg: &Msg) -> bool {
             | ToolMsg::AnnotateModeToggle
             | ToolMsg::RedactModeToggle
             | ToolMsg::ShapePopup(ToolPopupAction::Toggle)
-            | ToolMsg::FreehandPopup(ToolPopupAction::Toggle),
+            | ToolMsg::FreehandPopup(ToolPopupAction::Toggle)
+            | ToolMsg::LensPopup(ToolPopupAction::Toggle),
         ) => true,
         // Changing what is being captured moves the ground under the label.
         Msg::Select(_) => true,
@@ -518,49 +519,6 @@ pub fn handle_capture_msg(app: &mut App, msg: ActionMsg) -> cosmic::Task<crate::
         }
         ActionMsg::RecordRegion => start_recording(app),
         ActionMsg::Choice(c) => set_choice(app, c),
-        ActionMsg::WindowAt(x, y) => {
-            let Some(capture) = app.capture.as_ref() else {
-                return cosmic::Task::none();
-            };
-            let current = match &capture.selection.choice {
-                Choice::Rectangle(r, drag) => Some((*r, *drag)),
-                _ => None,
-            };
-            let picked = crate::capture::window_at(x, y, &capture.windows, current.map(|c| c.0))
-                .map(|(r, _, title)| (*r, title.clone()));
-            let rect = picked
-                .as_ref()
-                .map(|(r, _)| *r)
-                .or_else(|| {
-                    current
-                        .filter(|(_, drag)| *drag == DragState::Move)
-                        .map(|c| c.0)
-                })
-                .unwrap_or_default();
-            let task = set_choice(app, Choice::Rectangle(rect, DragState::None));
-            let Some((capture, (_, title))) = app.capture.as_mut().zip(picked) else {
-                return task;
-            };
-            let shown = Instant::now();
-            capture.ui.window_title = Some((title, shown));
-            let expire = cosmic::Task::perform(
-                tokio::time::sleep(std::time::Duration::from_secs(1)),
-                move |()| AppMsg::Screenshot(Msg::window_title_expired(shown)),
-            );
-            task.chain(expire)
-        }
-        ActionMsg::WindowTitleExpired(shown) => {
-            if let Some(capture) = app.capture.as_mut()
-                && capture
-                    .ui
-                    .window_title
-                    .as_ref()
-                    .is_some_and(|(_, at)| *at == shown)
-            {
-                capture.ui.window_title = None;
-            }
-            cosmic::Task::none()
-        }
         ActionMsg::OutputChanged(wl_output) => focus_output(app, wl_output),
         ActionMsg::OpenUrl(url) => open_url_and_close(app, url),
         ActionMsg::ToggleCaptureMode(is_video) => {
@@ -1396,12 +1354,22 @@ pub fn apply_tool(capture: &mut Capture, msg: ToolMsg) -> bool {
             }
             false
         }
+        ToolMsg::LensPopup(action) => {
+            if resolve_popup(capture.ui.lens_popup_open, action) {
+                set_primary_shape_tool(capture, capture.ui.lens_choice);
+                capture.ui.lens_popup_open = true;
+            } else {
+                capture.ui.lens_popup_open = false;
+            }
+            false
+        }
         ToolMsg::StrokePopup(action) => {
             capture.ui.stroke_popup_open = resolve_popup(capture.ui.stroke_popup_open, action);
             if capture.ui.stroke_popup_open {
                 capture.ui.font_popup_open = false;
                 capture.ui.shape_popup_open = false;
                 capture.ui.freehand_popup_open = false;
+                capture.ui.lens_popup_open = false;
             }
             false
         }
@@ -1481,6 +1449,7 @@ pub fn save_tool_config(capture: &Capture) {
         tx.set("primary_shape_tool", ui.primary_shape_tool)?;
         tx.set("shape_choice", ui.shape_choice)?;
         tx.set("freehand_choice", ui.freehand_choice)?;
+        tx.set("lens_choice", ui.lens_choice)?;
         tx.set("shape_color", ui.shape_color)?;
         tx.set("text_backdrop", ui.text_format.backdrop)?;
         tx.set("shape_thickness", ui.shape_thickness)?;
@@ -1562,6 +1531,9 @@ fn set_primary_shape_tool(capture: &mut Capture, tool: ShapeTool) {
     }
     if ShapeTool::FREEHAND.contains(&tool) {
         capture.ui.freehand_choice = tool;
+    }
+    if ShapeTool::LENS.contains(&tool) {
+        capture.ui.lens_choice = tool;
     }
     // Arming a tool leaves move mode.
     capture.ui.move_mode = false;

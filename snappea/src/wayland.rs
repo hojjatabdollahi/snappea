@@ -25,8 +25,6 @@ use cosmic_client_toolkit::sctk::shm::ShmHandler;
 use cosmic_client_toolkit::toplevel_info::ToplevelInfo;
 use cosmic_client_toolkit::toplevel_info::ToplevelInfoHandler;
 use cosmic_client_toolkit::toplevel_info::ToplevelInfoState;
-use cosmic_client_toolkit::workspace::WorkspaceHandler;
-use cosmic_client_toolkit::workspace::WorkspaceState;
 use futures::channel::oneshot;
 use std::collections::HashMap;
 use std::os::fd::AsFd;
@@ -48,9 +46,6 @@ use wayland_client::protocol::wl_output;
 use wayland_client::protocol::wl_shm;
 use wayland_client::protocol::wl_shm_pool;
 pub use wayland_protocols::ext::foreign_toplevel_list::v1::client::ext_foreign_toplevel_handle_v1::ExtForeignToplevelHandleV1;
-use wayland_protocols::ext::workspace::v1::client::ext_workspace_handle_v1::{
-    self, ExtWorkspaceHandleV1,
-};
 use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_buffer_params_v1;
 use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_buffer_params_v1::ZwpLinuxBufferParamsV1;
 use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_dmabuf_v1;
@@ -68,8 +63,6 @@ struct WaylandHelperInner {
     outputs: Mutex<Vec<wl_output::WlOutput>>,
     output_infos: Mutex<HashMap<wl_output::WlOutput, OutputInfo>>,
     toplevels: Mutex<Vec<ToplevelInfo>>,
-    /// The workspace shown on each output
-    active_workspaces: Mutex<Vec<ExtWorkspaceHandleV1>>,
     qh: QueueHandle<AppData>,
     capturer: Capturer,
     wl_shm: wl_shm::WlShm,
@@ -87,7 +80,6 @@ struct AppData {
     screencopy_state: ScreencopyState,
     output_state: OutputState,
     shm_state: Shm,
-    workspace_state: WorkspaceState,
     toplevel_info_state: ToplevelInfoState,
 }
 
@@ -180,7 +172,6 @@ impl WaylandHelper {
                 outputs: Mutex::new(Vec::new()),
                 output_infos: Mutex::new(HashMap::new()),
                 toplevels: Mutex::new(Vec::new()),
-                active_workspaces: Mutex::new(Vec::new()),
                 qh: qh.clone(),
                 capturer: screencopy_state.capturer().clone(),
                 wl_shm: shm_state.wl_shm().clone(),
@@ -192,7 +183,6 @@ impl WaylandHelper {
             shm_state,
             wayland_helper: wayland_helper.clone(),
             screencopy_state,
-            workspace_state: WorkspaceState::new(&registry_state, &qh),
             toplevel_info_state: ToplevelInfoState::new(&registry_state, &qh),
             registry_state,
         };
@@ -254,16 +244,6 @@ impl WaylandHelper {
             .iter()
             .map(|info| info.foreign_toplevel.clone())
             .collect()
-    }
-
-    /// Every known window with its geometry and state, minimized ones included.
-    pub fn toplevel_infos(&self) -> Vec<ToplevelInfo> {
-        self.inner.toplevels.lock().unwrap().clone()
-    }
-
-    /// The workspace shown on each output.
-    pub fn active_workspaces(&self) -> Vec<ExtWorkspaceHandleV1> {
-        self.inner.active_workspaces.lock().unwrap().clone()
     }
 
     /// Wait for the window list to arrive and settle, non-empty and unchanged
@@ -741,22 +721,6 @@ sctk::delegate_registry!(AppData);
 sctk::delegate_output!(AppData);
 cosmic_client_toolkit::delegate_screencopy!(AppData);
 cosmic_client_toolkit::delegate_toplevel_info!(AppData);
-
-impl WorkspaceHandler for AppData {
-    fn workspace_state(&mut self) -> &mut WorkspaceState {
-        &mut self.workspace_state
-    }
-
-    fn done(&mut self) {
-        *self.wayland_helper.inner.active_workspaces.lock().unwrap() = self
-            .workspace_state
-            .workspaces()
-            .filter(|w| w.state.contains(ext_workspace_handle_v1::State::Active))
-            .map(|w| w.handle.clone())
-            .collect();
-    }
-}
-cosmic_client_toolkit::delegate_workspace!(AppData);
 
 pub fn create_memfd(width: u32, height: u32) -> OwnedFd {
     // TODO: BSD support using shm_open

@@ -334,11 +334,11 @@ dependencies = [
 
 [[package]]
 name = "ashpd"
-version = "0.13.13"
+version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb8421aaa9644a5faf26735f258b669b15f063313ef8f8e2bdb28912a1a6f111"
+checksum = "b60a01f4fbcba6a522ec4d285893bd0ce36f5987a8b3bf636e6aeb2d2acdf8ac"
 dependencies = [
- "enumflags2",
+ "bitflags 2.13.2",
  "futures-channel",
  "futures-util",
  "getrandom 0.4.3",
@@ -347,7 +347,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
- "zbus 5.19.0",
+ "zbus 6.2.1",
 ]
 
 [[package]]
@@ -755,7 +755,7 @@ dependencies = [
 [[package]]
 name = "build_helpers"
 version = "0.14.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "cfg_aliases",
 ]
@@ -1088,7 +1088,7 @@ dependencies = [
 [[package]]
 name = "cosmic-client-toolkit"
 version = "0.2.0"
-source = "git+https://github.com/pop-os/cosmic-protocols?branch=main#815b2c5df84a4a82eb8fb505343f8ebde6aefc38"
+source = "git+https://github.com/pop-os/cosmic-protocols?branch=main#7410f60f26c711ee4b69e42453cb913fbfeb1922"
 dependencies = [
  "bitflags 2.13.2",
  "cosmic-protocols 0.2.0 (git+https://github.com/pop-os/cosmic-protocols?branch=main)",
@@ -1101,7 +1101,7 @@ dependencies = [
 [[package]]
 name = "cosmic-client-toolkit"
 version = "0.2.0"
-source = "git+https://github.com/pop-os/cosmic-protocols#815b2c5df84a4a82eb8fb505343f8ebde6aefc38"
+source = "git+https://github.com/pop-os/cosmic-protocols#7410f60f26c711ee4b69e42453cb913fbfeb1922"
 dependencies = [
  "bitflags 2.13.2",
  "cosmic-protocols 0.2.0 (git+https://github.com/pop-os/cosmic-protocols)",
@@ -1114,7 +1114,7 @@ dependencies = [
 [[package]]
 name = "cosmic-config"
 version = "1.0.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "atomicwrites",
  "cosmic-config-derive",
@@ -1135,7 +1135,7 @@ dependencies = [
 [[package]]
 name = "cosmic-config-derive"
 version = "1.0.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "quote",
  "syn 3.0.10",
@@ -1158,7 +1158,7 @@ dependencies = [
 [[package]]
 name = "cosmic-launch"
 version = "0.1.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "bstr",
  "cosmic-settings-config",
@@ -1178,7 +1178,7 @@ dependencies = [
 [[package]]
 name = "cosmic-protocols"
 version = "0.2.0"
-source = "git+https://github.com/pop-os/cosmic-protocols?branch=main#815b2c5df84a4a82eb8fb505343f8ebde6aefc38"
+source = "git+https://github.com/pop-os/cosmic-protocols?branch=main#7410f60f26c711ee4b69e42453cb913fbfeb1922"
 dependencies = [
  "bitflags 2.13.2",
  "wayland-backend",
@@ -1192,7 +1192,7 @@ dependencies = [
 [[package]]
 name = "cosmic-protocols"
 version = "0.2.0"
-source = "git+https://github.com/pop-os/cosmic-protocols#815b2c5df84a4a82eb8fb505343f8ebde6aefc38"
+source = "git+https://github.com/pop-os/cosmic-protocols#7410f60f26c711ee4b69e42453cb913fbfeb1922"
 dependencies = [
  "bitflags 2.13.2",
  "wayland-backend",
@@ -1205,8 +1205,8 @@ dependencies = [
 
 [[package]]
 name = "cosmic-settings-config"
-version = "1.11.0"
-source = "git+https://github.com/pop-os/cosmic-settings-daemon#a8d9d84cd1c13af510a20dc0f4ab1156c5726515"
+version = "1.12.0"
+source = "git+https://github.com/pop-os/cosmic-settings-daemon#ce59aedbff6b427094cfee094d9baaf76263967a"
 dependencies = [
  "cosmic-config",
  "ron",
@@ -1251,7 +1251,7 @@ dependencies = [
 [[package]]
 name = "cosmic-theme"
 version = "1.0.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "almost",
  "configparser",
@@ -1493,7 +1493,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1697,7 +1697,7 @@ dependencies = [
  "anstream",
  "anstyle",
  "env_filter",
- "jiff",
+ "jiff 0.2.43",
  "log",
 ]
 
@@ -1734,7 +1734,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2290,7 +2290,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2846,7 +2846,7 @@ dependencies = [
 [[package]]
 name = "iced"
 version = "0.14.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "build_helpers",
  "dnd",
@@ -2868,7 +2868,7 @@ dependencies = [
 [[package]]
 name = "iced_accessibility"
 version = "0.1.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -2877,7 +2877,7 @@ dependencies = [
 [[package]]
 name = "iced_core"
 version = "0.14.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "bitflags 2.13.2",
  "build_helpers",
@@ -2904,7 +2904,7 @@ dependencies = [
 [[package]]
 name = "iced_debug"
 version = "0.14.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "iced_core",
  "iced_futures",
@@ -2914,7 +2914,7 @@ dependencies = [
 [[package]]
 name = "iced_futures"
 version = "0.14.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "futures",
  "iced_core",
@@ -2928,7 +2928,7 @@ dependencies = [
 [[package]]
 name = "iced_graphics"
 version = "0.14.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
@@ -2949,7 +2949,7 @@ dependencies = [
 [[package]]
 name = "iced_program"
 version = "0.14.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "iced_graphics",
  "iced_runtime",
@@ -2958,7 +2958,7 @@ dependencies = [
 [[package]]
 name = "iced_renderer"
 version = "0.14.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "iced_graphics",
  "iced_tiny_skia",
@@ -2970,7 +2970,7 @@ dependencies = [
 [[package]]
 name = "iced_runtime"
 version = "0.14.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "build_helpers",
  "bytes",
@@ -2987,7 +2987,7 @@ dependencies = [
 [[package]]
 name = "iced_tiny_skia"
 version = "0.14.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -3022,7 +3022,7 @@ dependencies = [
 [[package]]
 name = "iced_wgpu"
 version = "0.14.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "as-raw-xcb-connection",
  "bitflags 2.13.2",
@@ -3054,7 +3054,7 @@ dependencies = [
 [[package]]
 name = "iced_widget"
 version = "0.14.2"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "build_helpers",
  "cosmic-client-toolkit 0.2.0 (git+https://github.com/pop-os/cosmic-protocols)",
@@ -3074,7 +3074,7 @@ dependencies = [
 [[package]]
 name = "iced_winit"
 version = "0.14.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "build_helpers",
  "cosmic-client-toolkit 0.2.0 (git+https://github.com/pop-os/cosmic-protocols)",
@@ -3370,9 +3370,25 @@ version = "0.2.43"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "26699905cc795a23e3949585cc7ba3ee8ade090872a27e4316304a777297894a"
 dependencies = [
- "jiff-core",
- "jiff-static",
- "jiff-tzdb-platform",
+ "jiff-core 0.1.5",
+ "jiff-static 0.2.43",
+ "jiff-tzdb-platform 0.1.3",
+ "log",
+ "portable-atomic",
+ "portable-atomic-util",
+ "serde_core",
+ "windows-link 0.2.1",
+]
+
+[[package]]
+name = "jiff"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
+dependencies = [
+ "jiff-core 1.1.0",
+ "jiff-static 1.1.0",
+ "jiff-tzdb-platform 1.0.0",
  "log",
  "portable-atomic",
  "portable-atomic-util",
@@ -3390,15 +3406,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "jiff-core"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0df46fc314b4f458aee614afcd8676ed6cb3637413aa359d47d2646cbc038b79"
+dependencies = [
+ "log",
+]
+
+[[package]]
 name = "jiff-static"
 version = "0.2.43"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4b4ff49b2887190c760b86207b55cdcaabbdecaf7a0660d68aa2ed6f652abf0a"
 dependencies = [
- "jiff-core",
+ "jiff-core 0.1.5",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "jiff-static"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27b729c549d3efb5855b3c80b0ee8ee1850d56330a127382fe2760965741c1f3"
+dependencies = [
+ "jiff-core 1.1.0",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -3408,12 +3445,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fa8377070c6bae868759445e5a77f66d84f0b72f3a054bfb00e6d038b8282da7"
 
 [[package]]
+name = "jiff-tzdb"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc"
+
+[[package]]
 name = "jiff-tzdb-platform"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "875a5a69ac2bab1a891711cf5eccbec1ce0341ea805560dcd90b7a2e925132e8"
 dependencies = [
- "jiff-tzdb",
+ "jiff-tzdb 0.1.9",
+]
+
+[[package]]
+name = "jiff-tzdb-platform"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e"
+dependencies = [
+ "jiff-tzdb 1.0.0",
 ]
 
 [[package]]
@@ -3537,7 +3589,7 @@ version = "1.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7a1886916523694cd6ea3d175f03a1e5010699a2a4cc13696d83d7bea1d80638"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3611,7 +3663,7 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 [[package]]
 name = "libcosmic"
 version = "1.0.0"
-source = "git+https://github.com/pop-os/libcosmic.git#ecc5fe4164e1c9024b932382d24ea41f24147e75"
+source = "git+https://github.com/pop-os/libcosmic.git#86c4595ae93938fc9e18d50d4d2bbfd44d475def"
 dependencies = [
  "apply",
  "ashpd",
@@ -3641,11 +3693,11 @@ dependencies = [
  "iced_widget",
  "iced_winit",
  "image",
- "jiff",
+ "jiff 1.1.0",
  "log",
  "palette",
  "phf 0.14.0",
- "rfd 0.17.2",
+ "rfd",
  "roxmltree 0.21.2",
  "rust-embed",
  "serde",
@@ -4772,12 +4824,6 @@ dependencies = [
 
 [[package]]
 name = "pollster"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f3a9f18d041e6d0e102a0a46750538147e5e8992d3b4873aaafee2520b00ce3"
-
-[[package]]
-name = "pollster"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bc6355899e1c9462875b6757c79f3caa011a1fdae12bbb1a2e72dd1f234f8336"
@@ -5248,30 +5294,6 @@ dependencies = [
 
 [[package]]
 name = "rfd"
-version = "0.17.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20dafead71c16a34e1ff357ddefc8afc11e7d51d6d2b9fbd07eaa48e3e540220"
-dependencies = [
- "block2 0.6.2",
- "dispatch2",
- "js-sys",
- "libc",
- "log",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-core-foundation",
- "objc2-foundation 0.3.2",
- "percent-encoding",
- "pollster 0.4.0",
- "raw-window-handle",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "rfd"
 version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c4b9d4857b10297ffb0f64cae711e983a7aeaee561848d56d429d3858bd8ed93"
@@ -5287,7 +5309,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-uniform-type-identifiers",
  "percent-encoding",
- "pollster 1.0.1",
+ "pollster",
  "raw-window-handle",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -5425,7 +5447,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5612,7 +5634,7 @@ dependencies = [
  "hex",
  "indexmap 1.9.3",
  "indexmap 2.14.2",
- "jiff",
+ "jiff 0.2.43",
  "schemars 0.9.0",
  "schemars 1.2.3",
  "serde_core",
@@ -5800,7 +5822,7 @@ dependencies = [
 
 [[package]]
 name = "snappea"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5825,7 +5847,7 @@ dependencies = [
  "log",
  "memmap2 0.9.12",
  "png 0.18.1",
- "rfd 0.18.0",
+ "rfd",
  "rqrr",
  "rust-embed",
  "rustix 1.1.6",
@@ -5842,8 +5864,9 @@ dependencies = [
 
 [[package]]
 name = "snappea-edit"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
+ "dirs",
  "env_logger",
  "i18n-embed",
  "i18n-embed-fl",
@@ -5851,10 +5874,12 @@ dependencies = [
  "libc",
  "libcosmic",
  "log",
- "rfd 0.18.0",
+ "rfd",
  "rust-embed",
+ "serde",
  "tokio",
  "url",
+ "zbus 6.2.1",
 ]
 
 [[package]]
@@ -6078,10 +6103,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7082,7 +7107,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -7876,7 +7901,6 @@ dependencies = [
  "rustix 1.1.6",
  "serde",
  "serde_repr",
- "tokio",
  "tracing",
  "uds_windows",
  "uuid",

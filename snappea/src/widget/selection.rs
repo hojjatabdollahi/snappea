@@ -239,7 +239,6 @@ impl<'a> ScreenshotSelectionWidget<'a> {
                 r,
                 drag_state,
                 move |s, r| Msg::choice(Choice::Rectangle(r, s)),
-                Msg::window_at,
                 Msg::set_move_offset,
                 screenshot_image,
                 image_scale,
@@ -248,6 +247,7 @@ impl<'a> ScreenshotSelectionWidget<'a> {
                     || ui.move_mode
                     || ui.shape_popup_open
                     || ui.freehand_popup_open
+                    || ui.lens_popup_open
                     || ui.settings_drawer_open,
                 ui.magnifier_enabled,
                 ui.is_recording,
@@ -331,10 +331,11 @@ impl<'a> ScreenshotSelectionWidget<'a> {
                     active: ui.annotate_mode,
                     shape_choice: ui.shape_choice,
                     freehand_choice: ui.freehand_choice,
+                    lens_choice: ui.lens_choice,
                     active_tool: if let Some(p) = picked {
                         Some(p.tool)
                     } else if let Some(kind) = annotations.shape_mode {
-                        crate::config::ShapeTool::SHAPES
+                        crate::config::ShapeTool::ALL
                             .iter()
                             .copied()
                             .find(|t| t.shape_kind() == Some(kind))
@@ -367,6 +368,7 @@ impl<'a> ScreenshotSelectionWidget<'a> {
                     ),
                     shape_popup_open: ui.shape_popup_open,
                     freehand_popup_open: ui.freehand_popup_open,
+                    lens_popup_open: ui.lens_popup_open,
                     text_format_popup_open: ui.text_format_popup_open,
                     // Built here: `dropdown` wants a `Send + Sync` closure the generic toolbar cannot offer.
                     font_family_picker: {
@@ -405,10 +407,6 @@ impl<'a> ScreenshotSelectionWidget<'a> {
                     .on_activate(move |entity| Msg::text(TextAction::BackdropActivated(entity)))
                     .into(),
                     stroke_popup_open: ui.stroke_popup_open,
-                    can_undo: annotations.can_undo(),
-                    can_redo: annotations.can_redo(),
-                    on_undo: Msg::undo(),
-                    on_redo: Msg::redo(),
                     move_mode: ui.move_mode,
                     // A label being typed counts as an annotation. Pressing move commits it first.
                     can_move: text.is_some()
@@ -419,6 +417,7 @@ impl<'a> ScreenshotSelectionWidget<'a> {
                     on_toggle: Msg::annotate_mode_toggle(),
                     on_shape_popup: Msg::toggle_shape_popup(),
                     on_freehand_popup: Msg::toggle_freehand_popup(),
+                    on_lens_popup: Msg::toggle_lens_popup(),
                     on_stroke_popup: Msg::toggle_stroke_popup(),
                     on_select_tool: Box::new(Msg::set_shape_tool),
                     on_select_color: Box::new(Msg::set_shape_color),
@@ -606,6 +605,7 @@ impl<'a> ScreenshotSelectionWidget<'a> {
             text_editing: text.and_then(|edit| edit.editing),
             popover_open: ui.shape_popup_open
                 || ui.freehand_popup_open
+                || ui.lens_popup_open
                 || ui.stroke_popup_open
                 || ui.font_popup_open
                 || ui.delay_popup_open
@@ -908,32 +908,6 @@ impl cosmic::iced::core::Widget<Msg, cosmic::Theme, cosmic::Renderer>
             );
         }
 
-        if let Some((title, _)) = &self.ui.window_title
-            && let Choice::Rectangle(r, _) = &self.choice
-            && self.output_rect.contains(r.left, r.top)
-        {
-            let title = if title.chars().count() > 60 {
-                format!("{}...", title.chars().take(57).collect::<String>())
-            } else {
-                title.clone()
-            };
-            let approx_w = (title.len() as f32 * 16.0).mul_add(0.55, 32.0);
-            let approx_h = 16.0_f32.mul_add(1.4, 20.0);
-            // Inside the window, centered just below its top edge, kept on screen.
-            let left = (r.left - self.output_rect.left) as f32;
-            let top = (r.top - self.output_rect.top) as f32;
-            let x = (r.width() as f32 - approx_w).mul_add(0.5, left);
-            draw_status_badge(
-                renderer,
-                viewport,
-                &title,
-                x.clamp(0.0, (viewport.width - approx_w).max(0.0)),
-                (top + 12.0).clamp(0.0, (viewport.height - approx_h).max(0.0)),
-                theme.cosmic().accent_color().into(),
-                8.0,
-            );
-        }
-
         // The picked annotation's two handles, while its own tool is active.
         if let Some(handles) = self.picked_handles() {
             let accent: cosmic::iced::Color = theme.cosmic().accent_color().into();
@@ -1110,6 +1084,8 @@ impl cosmic::iced::core::Widget<Msg, cosmic::Theme, cosmic::Renderer>
                 Some(Msg::close_shape_popup())
             } else if ui.freehand_popup_open {
                 Some(Msg::close_freehand_popup())
+            } else if ui.lens_popup_open {
+                Some(Msg::close_lens_popup())
             } else if ui.stroke_popup_open {
                 Some(Msg::close_stroke_popup())
             } else if ui.font_popup_open {
@@ -1351,7 +1327,7 @@ impl cosmic::iced::core::Widget<Msg, cosmic::Theme, cosmic::Renderer>
                                     Msg::select_annotation(Some(index)),
                                 ])
                             } else if let Some(shape) = any.downcast_ref::<ShapeOperation>() {
-                                crate::config::ShapeTool::SHAPES
+                                crate::config::ShapeTool::ALL
                                     .iter()
                                     .copied()
                                     .find(|tool| tool.shape_kind() == Some(shape.kind))

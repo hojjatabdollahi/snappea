@@ -173,6 +173,38 @@ fn toolbar_icon(icon_name: &str, size: u16) -> icon::Icon {
     icon::from_name(icon_name).size(size).icon()
 }
 
+/// COSMIC's selected icon button, as in cosmic-viewer: a plain `Button::Icon` in
+/// every state, plus the selected-state background and an accent glyph when `selected`.
+fn tool_toggle_class(selected: bool) -> cosmic::theme::Button {
+    use cosmic::theme::Button::Icon;
+    use cosmic::widget::button::Catalog;
+    cosmic::theme::Button::Custom {
+        active: Box::new(move |f, t| {
+            apply_selected(Catalog::active(t, f, selected, &Icon), selected, t)
+        }),
+        hovered: Box::new(move |f, t| {
+            apply_selected(Catalog::hovered(t, f, selected, &Icon), selected, t)
+        }),
+        pressed: Box::new(move |f, t| {
+            apply_selected(Catalog::pressed(t, f, selected, &Icon), selected, t)
+        }),
+        disabled: Box::new(move |t| apply_selected(Catalog::disabled(t, &Icon), selected, t)),
+    }
+}
+
+/// `@selected_color` background and `@accent_text_color` glyph over the base style
+fn apply_selected(mut base: button::Style, selected: bool, t: &cosmic::Theme) -> button::Style {
+    if selected {
+        let cosmic = t.cosmic();
+        base.background = Some(Background::Color(
+            cosmic.icon_button.selected_state_color().into(),
+        ));
+        base.icon_color = Some(cosmic.accent_text_color().into());
+        base.text_color = Some(cosmic.accent_text_color().into());
+    }
+    base
+}
+
 /// Helper to create an icon tinted with a custom color (tint applies to SVG icons only)
 pub fn toolbar_icon_colored(icon_name: &str, size: u16, color: Color) -> icon::Icon {
     toolbar_icon(icon_name, size).class(cosmic::theme::Svg::Custom(Rc::new(move |_theme| {
@@ -196,6 +228,7 @@ pub struct AnnotateSection<'a, Msg> {
     /// picking a highlighter does not reset the shapes slot to a rectangle.
     pub shape_choice: ShapeTool,
     pub freehand_choice: ShapeTool,
+    pub lens_choice: ShapeTool,
     /// The tool actually drawing, if any. `tool` is only the last one chosen.
     pub active_tool: Option<ShapeTool>,
     pub color: AnnotateColor,
@@ -206,6 +239,8 @@ pub struct AnnotateSection<'a, Msg> {
     pub shape_popup_open: bool,
     /// Whether the pen/highlighter dropdown is open
     pub freehand_popup_open: bool,
+    /// Whether the magnifier/pixelate dropdown is open
+    pub lens_popup_open: bool,
     /// Text: the font, size and style popup
     pub text_format_popup_open: bool,
     /// Font family, size and format controls, built by the caller: `dropdown` wants
@@ -217,11 +252,6 @@ pub struct AnnotateSection<'a, Msg> {
     pub on_text_format_popup: Msg,
     pub text_backdrop_control: Element<'a, Msg>,
     pub stroke_popup_open: bool,
-    /// Whether there is anything to take back, and anything to put back
-    pub can_undo: bool,
-    pub can_redo: bool,
-    pub on_undo: Msg,
-    pub on_redo: Msg,
     /// Whether clicking picks annotations up instead of drawing
     pub move_mode: bool,
     /// Whether there is anything on the capture that could be picked up
@@ -233,6 +263,7 @@ pub struct AnnotateSection<'a, Msg> {
     pub on_toggle: Msg,
     pub on_shape_popup: Msg,
     pub on_freehand_popup: Msg,
+    pub on_lens_popup: Msg,
     pub on_stroke_popup: Msg,
     pub on_select_tool: Box<dyn Fn(ShapeTool) -> Msg + 'a>,
     pub on_select_color: Box<dyn Fn(AnnotateColor) -> Msg + 'a>,
@@ -338,11 +369,7 @@ fn dropdown_value_trigger_maybe<'a, Msg: Clone + 'static>(
 ) -> cosmic::widget::Button<'a, Msg> {
     button::custom(dropdown_value_face(label))
         .selected(selected)
-        .class(if selected {
-            cosmic::theme::Button::Suggested
-        } else {
-            cosmic::theme::Button::Icon
-        })
+        .class(tool_toggle_class(selected))
         .padding([BTN_PADDING, DROPDOWN_PADDING])
         .on_press_maybe(on_press)
 }
@@ -355,11 +382,7 @@ fn dropdown_trigger_maybe<Msg: Clone + 'static>(
 ) -> cosmic::widget::Button<'_, Msg> {
     button::custom(dropdown_face(icon_name))
         .selected(selected)
-        .class(if selected {
-            cosmic::theme::Button::Suggested
-        } else {
-            cosmic::theme::Button::Icon
-        })
+        .class(tool_toggle_class(selected))
         // Vertically the same as a plain button, so the row height does not
         // depend on which tool is armed.
         .padding([BTN_PADDING, DROPDOWN_PADDING])
@@ -417,11 +440,7 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
                     .height(Length::Fixed(BTN_SIZE)),
             )
             .selected(selected)
-            .class(if selected {
-                cosmic::theme::Button::Suggested
-            } else {
-                cosmic::theme::Button::Icon
-            })
+            .class(tool_toggle_class(selected))
             .padding(BTN_PADDING)
             .on_press(msg),
             text::body(tool.label()),
@@ -430,72 +449,47 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
         .into()
     };
 
-    // Undo and redo lead the row, as in cosmic-viewer.
-    let history_btn = |icon: &'static str, label: String, enabled: bool, msg: Msg| {
-        tooltip(
-            button::custom(
-                toolbar_icon(icon, ICON_PX)
-                    .width(Length::Fixed(BTN_SIZE))
-                    .height(Length::Fixed(BTN_SIZE)),
-            )
-            .class(cosmic::theme::Button::Icon)
-            .padding(BTN_PADDING)
-            .on_press_maybe(enabled.then_some(msg)),
-            text::body(label),
-            tooltip::Position::Bottom,
-        )
-    };
-    let btn_undo = history_btn(
-        "edit-undo-symbolic",
-        fl!("undo"),
-        annotate.can_undo,
-        annotate.on_undo.clone(),
-    );
-    let btn_redo = history_btn(
-        "edit-redo-symbolic",
-        fl!("redo"),
-        annotate.can_redo,
-        annotate.on_redo.clone(),
-    );
-
-    // Pen and highlighter share a slot, like the shapes do, to keep the
-    // toolbar narrow.
-    let freehand_tools = ShapeTool::FREEHAND;
-    let shown_freehand = annotate.freehand_choice;
-    let freehand_active = annotate
-        .active_tool
-        .is_some_and(|t| freehand_tools.contains(&t));
-    let btn_freehand: Element<'a, Msg> = {
-        let mut pop = cosmic::widget::popover(dropdown_trigger(
-            shown_freehand.icon_name(),
-            freehand_active,
-            annotate.on_freehand_popup.clone(),
-        ));
-        if annotate.freehand_popup_open {
+    // Tools that share a slot show whichever was picked last, to keep the toolbar narrow.
+    let slot = |tools: &'static [ShapeTool], shown: ShapeTool, open: bool, on_toggle: &Msg| {
+        let active = annotate.active_tool.is_some_and(|t| tools.contains(&t));
+        let mut pop =
+            cosmic::widget::popover(dropdown_trigger(shown.icon_name(), active, on_toggle.clone()));
+        if open {
             let mut list = cosmic::iced::widget::column![].spacing(2);
-            for &tool in freehand_tools {
+            for &tool in tools {
                 list = list.push(dropdown_row(
                     Some(tool.icon_name()),
                     tool.label(),
-                    shown_freehand == tool,
+                    shown == tool,
                     (annotate.on_select_tool)(tool),
                 ));
             }
             pop = pop
                 .popup(popup_panel(list).width(Length::Fixed(180.0)))
                 .position(popup_position)
-                .on_close(annotate.on_freehand_popup.clone());
+                .on_close(on_toggle.clone());
         }
-        pop.into()
+        Element::from(pop)
     };
-    let btn_pixelate = tool_btn(
-        ShapeTool::Pixelate,
-        (annotate.on_select_tool)(ShapeTool::Pixelate),
+    let btn_freehand = slot(
+        ShapeTool::FREEHAND,
+        annotate.freehand_choice,
+        annotate.freehand_popup_open,
+        &annotate.on_freehand_popup,
     );
-    let btn_magnifier = tool_btn(
-        ShapeTool::Magnifier,
-        (annotate.on_select_tool)(ShapeTool::Magnifier),
+    let btn_lens = slot(
+        ShapeTool::LENS,
+        annotate.lens_choice,
+        annotate.lens_popup_open,
+        &annotate.on_lens_popup,
     );
+    let btn_shapes = slot(
+        ShapeTool::SHAPES,
+        annotate.shape_choice,
+        annotate.shape_popup_open,
+        &annotate.on_shape_popup,
+    );
+    let btn_arrow = tool_btn(ShapeTool::Arrow, (annotate.on_select_tool)(ShapeTool::Arrow));
     let btn_text = tool_btn(ShapeTool::Text, (annotate.on_select_tool)(ShapeTool::Text));
 
     // Move is disabled, not hidden, so the buttons beside it do not shift.
@@ -506,11 +500,7 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
                 .height(Length::Fixed(BTN_SIZE)),
         )
         .selected(annotate.move_mode)
-        .class(if annotate.move_mode {
-            cosmic::theme::Button::Suggested
-        } else {
-            cosmic::theme::Button::Icon
-        })
+        .class(tool_toggle_class(annotate.move_mode))
         .padding(BTN_PADDING)
         .on_press_maybe(annotate.can_move.then_some(annotate.on_move.clone())),
         text::body(fl!("select-annotations")),
@@ -519,7 +509,7 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
 
     let btn_delete = tooltip(
         button::custom(
-            toolbar_icon("user-trash-symbolic", ICON_PX)
+            toolbar_icon("edit-delete-symbolic", ICON_PX)
                 .width(Length::Fixed(BTN_SIZE))
                 .height(Length::Fixed(BTN_SIZE)),
         )
@@ -533,34 +523,6 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
         text::body(fl!("delete-annotation")),
         tooltip::Position::Bottom,
     );
-
-    // Shapes dropdown: the geometric tools share one slot, showing whichever
-    // was picked last.
-    let shape_tools = ShapeTool::SHAPES;
-    let shown_shape = annotate.shape_choice;
-    let shape_active = annotate
-        .active_tool
-        .is_some_and(|t| shape_tools.contains(&t));
-    let mut shapes = cosmic::widget::popover(dropdown_trigger(
-        shown_shape.icon_name(),
-        shape_active,
-        annotate.on_shape_popup.clone(),
-    ));
-    if annotate.shape_popup_open {
-        let mut list = cosmic::iced::widget::column![].spacing(2);
-        for &tool in shape_tools {
-            list = list.push(dropdown_row(
-                Some(tool.icon_name()),
-                tool.label(),
-                shown_shape == tool,
-                (annotate.on_select_tool)(tool),
-            ));
-        }
-        shapes = shapes
-            .popup(popup_panel(list).width(Length::Fixed(180.0)))
-            .position(popup_position)
-            .on_close(annotate.on_shape_popup.clone());
-    }
 
     // A filled shape has no outline to widen, so the width dropdown is disabled for it.
     let width_applies = annotate
@@ -613,11 +575,7 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
     let text_format_dropdown: Element<'a, Msg> = {
         let trigger = tooltip(
             button::custom(dropdown_icon_value_face("font-symbolic"))
-                .class(if annotate.text_format_popup_open {
-                    cosmic::theme::Button::Suggested
-                } else {
-                    cosmic::theme::Button::Icon
-                })
+                .class(tool_toggle_class(annotate.text_format_popup_open))
                 .padding([BTN_PADDING, DROPDOWN_PADDING])
                 .on_press(annotate.on_text_format_popup.clone()),
             text::body(fl!("text-format")),
@@ -698,17 +656,14 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
     swatches = swatches.push(Element::from(picker));
 
     row![
-        btn_undo,
-        btn_redo,
-        group_divider(),
-        btn_text,
-        btn_freehand,
-        btn_pixelate,
-        btn_magnifier,
-        Element::from(shapes),
-        group_divider(),
         btn_move,
         btn_delete,
+        group_divider(),
+        btn_lens,
+        btn_text,
+        btn_freehand,
+        btn_arrow,
+        btn_shapes,
         group_divider(),
         if text_armed {
             text_format_dropdown
@@ -1373,11 +1328,7 @@ fn tool_button<Msg: Clone + 'static>(
                 .height(Length::Fixed(BTN_SIZE)),
         )
         .selected(selected)
-        .class(if selected {
-            cosmic::theme::Button::Suggested
-        } else {
-            cosmic::theme::Button::Icon
-        })
+        .class(tool_toggle_class(selected))
         .padding(BTN_PADDING)
         .on_press_maybe(on_press),
         text::body(tip),
@@ -1498,11 +1449,7 @@ fn settings_button<'a, Msg: Clone + 'static>(open: bool, on_press: Msg) -> Eleme
             .align_x(cosmic::iced::core::alignment::Horizontal::Center)
             .align_y(cosmic::iced::core::alignment::Vertical::Center),
         )
-        .class(if open {
-            cosmic::theme::Button::Suggested
-        } else {
-            cosmic::theme::Button::Icon
-        })
+        .class(tool_toggle_class(open))
         .on_press(on_press)
         .padding(BTN_PADDING),
         text::body(fl!("settings")),
@@ -1819,11 +1766,7 @@ fn capture_sections<Msg: Clone + 'static>(t: CaptureToolbar<'_, Msg>) -> Section
         let delay_set = t.capture_delay_secs > 0;
         let trigger = tooltip(
             button::custom(delay_face(t.capture_delay_secs))
-                .class(if t.delay_popup_open {
-                    cosmic::theme::Button::Suggested
-                } else {
-                    cosmic::theme::Button::Icon
-                })
+                .class(tool_toggle_class(t.delay_popup_open))
                 .on_press(t.on_delay_popup.clone())
                 .padding(BTN_PADDING),
             // A delay of zero means no delay. The button opens the menu to set one.

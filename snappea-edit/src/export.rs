@@ -306,6 +306,8 @@ pub fn source_codec(path: &Path) -> Option<Codec> {
 /// Low, medium, high
 pub const QUALITY_LEVELS: usize = 3;
 pub const GIF_FPS: &[u32] = &[30, 15, 10, 5];
+/// Video frame rates, `None` keeps the source's
+pub const VIDEO_FPS: &[Option<u32>] = &[None, Some(24), Some(30), Some(60)];
 pub const GIF_SCALE: &[u32] = &[100, 75, 50];
 
 /// Cancellation handle for a running export. Cancelling sets the flag and kills ffmpeg.
@@ -412,6 +414,8 @@ pub struct Request {
     pub quality: usize,
     /// GIF only
     pub fps: u32,
+    /// Every format but GIF, `None` keeps the source's rate
+    pub video_fps: Option<u32>,
     pub scale: u32,
     pub gifski: bool,
     pub audio: bool,
@@ -469,16 +473,24 @@ fn ffmpeg_args(req: &Request, tmp: &Path) -> Vec<OsString> {
         filters.push("split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse=dither=bayer".into());
         push(&["-vf", &filters.join(",")]);
     } else if let Some(encoder) = &req.encoder {
-        // `-c copy` can only cut on keyframes, so it is only safe from the very start,
-        // and only when the stream already is what was asked for.
-        let copy = !speed_changed
-            && req.start <= 0.001
-            && Format::from_path(&req.source) == req.format
-            && req.source_codec == Some(encoder.kind.codec());
-        if copy {
+        let copy = copies(
+            req.source_codec,
+            req.format,
+            encoder,
+            req.start,
+            req.speed,
+            req.video_fps,
+        );
+        if copy && Format::from_path(&req.source) == req.format {
             push(&["-c", "copy"]);
+        } else if copy {
+            // A new container may not take the source's audio codec, but they all take Opus.
+            push(&["-c:v", "copy", "-c:a", "libopus"]);
         } else {
             let mut filters: Vec<String> = setpts.into_iter().collect();
+            if let Some(fps) = req.video_fps {
+                filters.push(format!("fps={fps}"));
+            }
             if device.is_some() {
                 filters.push("format=nv12,hwupload".into());
             }
@@ -506,6 +518,24 @@ fn ffmpeg_args(req: &Request, tmp: &Path) -> Vec<OsString> {
     }
     args.push(tmp.into());
     args
+}
+
+/// Whether an export can copy the video stream instead of encoding it. A copy cuts on
+/// keyframes, so only from the very start, and only when the stream already is what
+/// was asked for. A container change is fine when it holds the codec: that is a remux.
+pub fn copies(
+    source_codec: Option<Codec>,
+    format: Format,
+    encoder: &Encoder,
+    start: f64,
+    speed: f64,
+    video_fps: Option<u32>,
+) -> bool {
+    (speed - 1.0).abs() < 0.001
+        && video_fps.is_none()
+        && start <= 0.001
+        && format.codecs().contains(&encoder.kind.codec())
+        && source_codec == Some(encoder.kind.codec())
 }
 
 /// Runs an export to completion on a blocking thread and returns the output size.
