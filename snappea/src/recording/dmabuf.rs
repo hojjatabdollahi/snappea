@@ -2,6 +2,7 @@
 
 use anyhow::{Context, Result};
 use drm_fourcc::{DrmFourcc, DrmModifier};
+use gstreamer as gst;
 use gstreamer_video as gst_video;
 use std::fs::{File, OpenOptions};
 use std::os::fd::OwnedFd;
@@ -321,14 +322,19 @@ pub fn select_zero_copy_source_format(
     })
 }
 
-/// Pool of three buffers: one being captured, one being encoded, one free.
-pub struct TripleBufferPool {
-    buffers: [DmabufBuffer; 3],
-    current_index: usize,
+/// Buffers the compositor captures into, handed to the encoder without copying.
+/// Like the SHM path it's 4, one for being captured, one on its way to the encoder,
+/// and the rest queued.
+const POOL_SIZE: usize = 4;
+
+/// Pool of DMA-BUFs. A buffer is reused only once the encoder has let go of it
+pub struct DmabufPool {
+    buffers: Vec<DmabufBuffer>,
+    pushed: Vec<Option<gst::Buffer>>,
+    last: usize,
 }
 
-impl TripleBufferPool {
-    /// Create a new triple buffer pool
+impl DmabufPool {
     pub fn new(
         ctx: &DmabufContext,
         width: u32,
@@ -336,43 +342,48 @@ impl TripleBufferPool {
         format: DrmFourcc,
         modifier: DrmModifier,
     ) -> Result<Self> {
-        log::info!("Allocating triple buffer pool: {width}x{height}, format={format:?}");
-
-        let buffer0 = ctx
-            .allocate_buffer(width, height, format, modifier)
-            .context("Failed to allocate buffer 0")?;
-        let buffer1 = ctx
-            .allocate_buffer(width, height, format, modifier)
-            .context("Failed to allocate buffer 1")?;
-        let buffer2 = ctx
-            .allocate_buffer(width, height, format, modifier)
-            .context("Failed to allocate buffer 2")?;
-
-        log::info!("Triple buffer pool allocated successfully");
-
+        log::info!("Allocating {POOL_SIZE} capture buffers: {width}x{height}, format={format:?}");
+        let buffers = (0..POOL_SIZE)
+            .map(|i| {
+                ctx.allocate_buffer(width, height, format, modifier)
+                    .with_context(|| format!("Failed to allocate buffer {i}"))
+            })
+            .collect::<Result<Vec<_>>>()?;
         Ok(Self {
-            buffers: [buffer0, buffer1, buffer2],
-            current_index: 0,
+            buffers,
+            pushed: vec![None; POOL_SIZE],
+            last: POOL_SIZE - 1,
         })
     }
 
-    /// Get the current buffer for capture
-    pub const fn current(&self) -> &DmabufBuffer {
-        &self.buffers[self.current_index]
-    }
-
     /// Width the buffers were laid out at. The pipeline's caps describe this.
-    pub const fn padded_width(&self) -> u32 {
+    pub fn padded_width(&self) -> u32 {
         self.buffers[0].padded_width
     }
 
-    /// The buffer captured before the current one: the last frame pushed.
-    pub const fn last(&self) -> &DmabufBuffer {
-        &self.buffers[(self.current_index + 2) % 3]
+    /// The next buffer the encoder no longer uses, oldest first.
+    pub fn free(&self) -> Option<usize> {
+        (1..=POOL_SIZE)
+            .map(|i| (self.last + i) % POOL_SIZE)
+            .find(|&i| {
+                self.pushed[i]
+                    .as_ref()
+                    .is_none_or(super::recorder::unreferenced)
+            })
     }
 
-    /// Advance to the next buffer
-    pub const fn advance(&mut self) {
-        self.current_index = (self.current_index + 1) % 3;
+    pub fn buffer(&self, index: usize) -> &DmabufBuffer {
+        &self.buffers[index]
+    }
+
+    /// Record that `buffer` was pushed to the encoder from `index`.
+    pub fn pushed(&mut self, index: usize, buffer: gst::Buffer) {
+        self.pushed[index] = Some(buffer);
+        self.last = index;
+    }
+
+    /// The last frame pushed.
+    pub fn last(&self) -> &DmabufBuffer {
+        &self.buffers[self.last]
     }
 }

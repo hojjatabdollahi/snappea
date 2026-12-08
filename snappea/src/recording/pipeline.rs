@@ -938,7 +938,7 @@ impl Pipeline {
     }
 
     /// Push a DMA-buf frame to the pipeline without copying it into system memory.
-    pub fn push_dmabuf_frame(&self, dmabuf: &DmabufBuffer, timestamp: u64) -> Result<()> {
+    pub fn push_dmabuf_frame(&self, dmabuf: &DmabufBuffer, timestamp: u64) -> Result<gst::Buffer> {
         let (allocator, format) = self
             .zero_copy
             .as_ref()
@@ -947,10 +947,11 @@ impl Pipeline {
         if let Some(rect) = self.crop_meta {
             gst_video::VideoCropMeta::add(buffer.get_mut().unwrap(), rect);
         }
+        let pushed = buffer.clone();
         self.appsrc
             .push_buffer(buffer)
             .map_err(|_| anyhow::anyhow!("Failed to push buffer to pipeline"))?;
-        Ok(())
+        Ok(pushed)
     }
 
     /// Signal end of stream and finalize the video file
