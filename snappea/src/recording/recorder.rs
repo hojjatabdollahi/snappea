@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use wayland_client::Connection;
 use wayland_client::protocol::wl_shm;
 
-use super::dmabuf::{DmabufContext, TripleBufferPool, select_zero_copy_source_format};
+use super::dmabuf::{DmabufContext, DmabufPool, select_zero_copy_source_format};
 use super::encoder::{Codec, EncoderInfo, detect_encoders, min_input_size};
 use super::pipeline::{
     CropRegion, Pipeline, crop_touches_trailing_edge, pipeline_output_size, probe_import_fourcc,
@@ -314,7 +314,7 @@ impl ShmSlot {
 
 /// Whether we hold the only reference to `buffer` and to its memory. A shallow
 /// copy shares the memory, so the buffer alone being writable is not enough.
-fn unreferenced(buffer: &gst::Buffer) -> bool {
+pub(super) fn unreferenced(buffer: &gst::Buffer) -> bool {
     buffer.is_writable()
         && buffer.n_memory() > 0
         && unsafe {
@@ -484,12 +484,15 @@ fn zero_copy_setup(
 fn capture_frame_dmabuf_triple(
     wayland_helper: &WaylandHelper,
     session: &crate::wayland::Session,
-    pool: &mut TripleBufferPool,
+    pool: &mut DmabufPool,
     pipeline: &Pipeline,
     timestamp: u64,
-) -> Result<()> {
-    // Get current buffer from the pool
-    let dmabuf = pool.current();
+) -> Result<bool> {
+    let Some(index) = pool.free() else {
+        // The encoder holds every buffer, so it is behind so lets skip this frame.
+        return Ok(false);
+    };
+    let dmabuf = pool.buffer(index);
 
     // Create wl_buffer from DMA-buf fd using linux-dmabuf protocol
     let fourcc = dmabuf.format as u32;
@@ -523,12 +526,10 @@ fn capture_frame_dmabuf_triple(
     wl_buffer.destroy();
 
     // Push DMA-buf-backed GstMemory to GStreamer without copying it to CPU memory.
-    pipeline.push_dmabuf_frame(dmabuf, timestamp)?;
+    let pushed = pipeline.push_dmabuf_frame(dmabuf, timestamp)?;
+    pool.pushed(index, pushed);
 
-    // Advance to next buffer for next frame
-    pool.advance();
-
-    Ok(())
+    Ok(true)
 }
 
 /// Set up signal handler for SIGTERM
@@ -737,7 +738,7 @@ pub fn record(
     // The buffers first: the tiler decides the padded width the pipeline's caps
     // have to describe.
     let mut buffer_pool = zero_copy.as_ref().and_then(|(ctx, format, modifier, _)| {
-        match TripleBufferPool::new(ctx, buffer_width, buffer_height, *format, *modifier) {
+        match DmabufPool::new(ctx, buffer_width, buffer_height, *format, *modifier) {
             Ok(pool) => Some(pool),
             Err(e) => {
                 log::warn!("Failed to allocate zero-copy buffers: {e}. Falling back to SHM.");
@@ -816,9 +817,9 @@ pub fn record(
             let pool = buffer_pool.as_mut().unwrap();
             match capture_frame_dmabuf_triple(&wayland_helper, &session, pool, &pipeline, timestamp)
             {
-                Ok(()) => {
+                Ok(captured) => {
                     consecutive_errors = 0;
-                    frame_count += 1;
+                    frame_count += u64::from(captured);
                 }
                 Err(e) => {
                     log::error!("Failed to capture/push frame: {e}");
@@ -896,7 +897,9 @@ pub fn record(
     let stop_pts = start_time.elapsed().as_nanos() as u64;
     if frame_count > 0 {
         let tail = if actual_dmabuf {
-            pipeline.push_dmabuf_frame(buffer_pool.as_ref().unwrap().last(), stop_pts)
+            pipeline
+                .push_dmabuf_frame(buffer_pool.as_ref().unwrap().last(), stop_pts)
+                .map(drop)
         } else if let Some(last) = &last_frame {
             let mut tail = last.copy();
             tail.get_mut()
