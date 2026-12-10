@@ -119,9 +119,7 @@ pub const fn ends_text_edit(msg: &Msg) -> bool {
             | ToolMsg::ShapeModeToggle
             | ToolMsg::AnnotateModeToggle
             | ToolMsg::RedactModeToggle
-            | ToolMsg::ShapePopup(ToolPopupAction::Toggle)
-            | ToolMsg::FreehandPopup(ToolPopupAction::Toggle)
-            | ToolMsg::LensPopup(ToolPopupAction::Toggle),
+            | ToolMsg::ShapePopup(ToolPopupAction::Toggle),
         ) => true,
         // Changing what is being captured moves the ground under the label.
         Msg::Select(_) => true,
@@ -1344,32 +1342,11 @@ pub fn apply_tool(capture: &mut Capture, msg: ToolMsg) -> bool {
             }
             false
         }
-        ToolMsg::FreehandPopup(action) => {
-            // The slot's tool comes into hand with its dropdown, as for shapes.
-            if resolve_popup(capture.ui.freehand_popup_open, action) {
-                set_primary_shape_tool(capture, capture.ui.freehand_choice);
-                capture.ui.freehand_popup_open = true;
-            } else {
-                capture.ui.freehand_popup_open = false;
-            }
-            false
-        }
-        ToolMsg::LensPopup(action) => {
-            if resolve_popup(capture.ui.lens_popup_open, action) {
-                set_primary_shape_tool(capture, capture.ui.lens_choice);
-                capture.ui.lens_popup_open = true;
-            } else {
-                capture.ui.lens_popup_open = false;
-            }
-            false
-        }
         ToolMsg::StrokePopup(action) => {
             capture.ui.stroke_popup_open = resolve_popup(capture.ui.stroke_popup_open, action);
             if capture.ui.stroke_popup_open {
                 capture.ui.font_popup_open = false;
                 capture.ui.shape_popup_open = false;
-                capture.ui.freehand_popup_open = false;
-                capture.ui.lens_popup_open = false;
             }
             false
         }
@@ -1448,8 +1425,6 @@ pub fn save_tool_config(capture: &Capture) {
         use cosmic_config::ConfigSet;
         tx.set("primary_shape_tool", ui.primary_shape_tool)?;
         tx.set("shape_choice", ui.shape_choice)?;
-        tx.set("freehand_choice", ui.freehand_choice)?;
-        tx.set("lens_choice", ui.lens_choice)?;
         tx.set("shape_color", ui.shape_color)?;
         tx.set("text_backdrop", ui.text_format.backdrop)?;
         tx.set("shape_thickness", ui.shape_thickness)?;
@@ -1528,12 +1503,6 @@ fn set_primary_shape_tool(capture: &mut Capture, tool: ShapeTool) {
     // Remember it for its slot, in this session and the next.
     if ShapeTool::SHAPES.contains(&tool) {
         capture.ui.shape_choice = tool;
-    }
-    if ShapeTool::FREEHAND.contains(&tool) {
-        capture.ui.freehand_choice = tool;
-    }
-    if ShapeTool::LENS.contains(&tool) {
-        capture.ui.lens_choice = tool;
     }
     // Arming a tool leaves move mode.
     capture.ui.move_mode = false;

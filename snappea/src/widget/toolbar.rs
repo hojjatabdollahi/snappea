@@ -224,11 +224,9 @@ use viewer_widgets::dashed_shape::DashedBorder;
 pub struct AnnotateSection<'a, Msg> {
     /// Whether the toolbar is showing the annotation tools
     pub active: bool,
-    /// What each shared slot is set to. The slots keep their own settings, so
-    /// picking a highlighter does not reset the shapes slot to a rectangle.
+    /// What the dropdown is set to. It keeps its choice, so picking the arrow
+    /// does not reset it.
     pub shape_choice: ShapeTool,
-    pub freehand_choice: ShapeTool,
-    pub lens_choice: ShapeTool,
     /// The tool actually drawing, if any. `tool` is only the last one chosen.
     pub active_tool: Option<ShapeTool>,
     pub color: AnnotateColor,
@@ -237,10 +235,6 @@ pub struct AnnotateSection<'a, Msg> {
     pub pixelate_block_size: f32,
     pub magnifier_ring_width: f32,
     pub shape_popup_open: bool,
-    /// Whether the pen/highlighter dropdown is open
-    pub freehand_popup_open: bool,
-    /// Whether the magnifier/pixelate dropdown is open
-    pub lens_popup_open: bool,
     /// Text: the font, size and style popup
     pub text_format_popup_open: bool,
     /// Font family, size and format controls, built by the caller: `dropdown` wants
@@ -262,8 +256,6 @@ pub struct AnnotateSection<'a, Msg> {
     pub on_delete_selected: Msg,
     pub on_toggle: Msg,
     pub on_shape_popup: Msg,
-    pub on_freehand_popup: Msg,
-    pub on_lens_popup: Msg,
     pub on_stroke_popup: Msg,
     pub on_select_tool: Box<dyn Fn(ShapeTool) -> Msg + 'a>,
     pub on_select_color: Box<dyn Fn(AnnotateColor) -> Msg + 'a>,
@@ -449,12 +441,17 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
         .into()
     };
 
-    // Tools that share a slot show whichever was picked last, to keep the toolbar narrow.
-    let slot = |tools: &'static [ShapeTool], shown: ShapeTool, open: bool, on_toggle: &Msg| {
+    // The dropdown shows whichever of its tools was picked last, to keep the toolbar narrow.
+    let btn_shapes = {
+        let tools = ShapeTool::SHAPES;
+        let shown = annotate.shape_choice;
         let active = annotate.active_tool.is_some_and(|t| tools.contains(&t));
-        let mut pop =
-            cosmic::widget::popover(dropdown_trigger(shown.icon_name(), active, on_toggle.clone()));
-        if open {
+        let mut pop = cosmic::widget::popover(dropdown_trigger(
+            shown.icon_name(),
+            active,
+            annotate.on_shape_popup.clone(),
+        ));
+        if annotate.shape_popup_open {
             let mut list = cosmic::iced::widget::column![].spacing(2);
             for &tool in tools {
                 list = list.push(dropdown_row(
@@ -467,30 +464,11 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
             pop = pop
                 .popup(popup_panel(list).width(Length::Fixed(180.0)))
                 .position(popup_position)
-                .on_close(on_toggle.clone());
+                .on_close(annotate.on_shape_popup.clone());
         }
         Element::from(pop)
     };
-    let btn_freehand = slot(
-        ShapeTool::FREEHAND,
-        annotate.freehand_choice,
-        annotate.freehand_popup_open,
-        &annotate.on_freehand_popup,
-    );
-    let btn_lens = slot(
-        ShapeTool::LENS,
-        annotate.lens_choice,
-        annotate.lens_popup_open,
-        &annotate.on_lens_popup,
-    );
-    let btn_shapes = slot(
-        ShapeTool::SHAPES,
-        annotate.shape_choice,
-        annotate.shape_popup_open,
-        &annotate.on_shape_popup,
-    );
-    let btn_arrow = tool_btn(ShapeTool::Arrow, (annotate.on_select_tool)(ShapeTool::Arrow));
-    let btn_text = tool_btn(ShapeTool::Text, (annotate.on_select_tool)(ShapeTool::Text));
+    let btn = |tool: ShapeTool| tool_btn(tool, (annotate.on_select_tool)(tool));
 
     // Move is disabled, not hidden, so the buttons beside it do not shift.
     let btn_move = tooltip(
@@ -659,11 +637,11 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
         btn_move,
         btn_delete,
         group_divider(),
-        btn_lens,
-        btn_text,
-        btn_freehand,
-        btn_arrow,
+        btn(ShapeTool::Arrow),
+        btn(ShapeTool::Rectangle),
         btn_shapes,
+        btn(ShapeTool::Text),
+        btn(ShapeTool::Pen),
         group_divider(),
         if text_armed {
             text_format_dropdown
@@ -1862,7 +1840,8 @@ fn capture_sections<Msg: Clone + 'static>(t: CaptureToolbar<'_, Msg>) -> Section
         elapsed: None,
         delay: (btn_delay, p.delay),
         capture: btn_capture,
-        settings: (btn_settings, 1.0),
+        // The annotation toolbar has no settings menu, it closes as the tools open.
+        settings: (btn_settings, 1.0 - p.annotate_row),
         close: close_button(t.on_cancel, fl!("cancel-escape")),
         end: 1.0,
         space_s: t.space_s,
@@ -2030,7 +2009,7 @@ fn recording_sections<'a, Msg: Clone + 'static>(t: RecordingToolbar<'a, Msg>) ->
         annotate_row: None,
         pencil: Some((
             tool_button(
-                toolbar_icon(ShapeTool::Pen.icon_name(), ICON_PX),
+                toolbar_icon("pencil-symbolic", ICON_PX),
                 t.pencil_active,
                 Some(t.on_pencil_toggle),
                 fl!("pen"),

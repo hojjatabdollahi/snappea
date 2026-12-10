@@ -85,8 +85,6 @@ pub enum ToolMsg {
     SetShapeTool(ShapeTool),
     CycleShapeTool,
     ShapePopup(ToolPopupAction),
-    FreehandPopup(ToolPopupAction),
-    LensPopup(ToolPopupAction),
     DelayPopup(ToolPopupAction),
     StrokePopup(ToolPopupAction),
     FontPopup(ToolPopupAction),
@@ -291,23 +289,11 @@ impl Msg {
     pub const fn cycle_shape_tool() -> Self {
         Self::Tool(ToolMsg::CycleShapeTool)
     }
-    pub const fn toggle_freehand_popup() -> Self {
-        Self::Tool(ToolMsg::FreehandPopup(ToolPopupAction::Toggle))
-    }
     pub const fn toggle_shape_popup() -> Self {
         Self::Tool(ToolMsg::ShapePopup(ToolPopupAction::Toggle))
     }
     pub const fn close_shape_popup() -> Self {
         Self::Tool(ToolMsg::ShapePopup(ToolPopupAction::Close))
-    }
-    pub const fn close_freehand_popup() -> Self {
-        Self::Tool(ToolMsg::FreehandPopup(ToolPopupAction::Close))
-    }
-    pub const fn toggle_lens_popup() -> Self {
-        Self::Tool(ToolMsg::LensPopup(ToolPopupAction::Toggle))
-    }
-    pub const fn close_lens_popup() -> Self {
-        Self::Tool(ToolMsg::LensPopup(ToolPopupAction::Close))
     }
     pub const fn close_stroke_popup() -> Self {
         Self::Tool(ToolMsg::StrokePopup(ToolPopupAction::Close))
