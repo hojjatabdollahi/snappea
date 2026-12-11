@@ -1285,6 +1285,21 @@ fn delay_face<'a, Msg: 'a>(secs: u32) -> Element<'a, Msg> {
         .into()
 }
 
+/// Text size of the seconds left while a delayed capture waits.
+const COUNTDOWN_TEXT: u16 = 20;
+
+/// The seconds left before a delayed capture, alone in the delay button's slot.
+fn countdown_label<'a, Msg: 'a>(secs: u32) -> Element<'a, Msg> {
+    let pad = f32::from(BTN_PADDING) * 2.0;
+    text::body(fl!("delay-armed", secs = secs))
+        .size(COUNTDOWN_TEXT)
+        .align_x(cosmic::iced::core::alignment::Horizontal::Center)
+        .align_y(cosmic::iced::core::alignment::Vertical::Center)
+        .width(Length::Fixed(DELAY_FACE_W + pad))
+        .height(Length::Fixed(BTN_SIZE + pad))
+        .into()
+}
+
 /// The delay face as a label, where there is nothing to press.
 fn delay_label<'a, Msg: 'a>(secs: u32) -> Element<'a, Msg> {
     cosmic::widget::container(delay_face(secs))
@@ -1911,7 +1926,7 @@ fn countdown_sections<'a, Msg: Clone + 'static>(t: CountdownToolbar<Msg>) -> Sec
         pencil: None,
         pen_settings: None,
         elapsed: None,
-        delay: (delay_label(t.remaining), 1.0),
+        delay: (countdown_label(t.remaining), 1.0),
         capture: shutter,
         settings: (settings_button(false, noop), 1.0 - transition),
         close: close_button(t.on_cancel, fl!("countdown-cancel")),
