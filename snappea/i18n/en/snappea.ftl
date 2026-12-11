@@ -30,6 +30,7 @@ stop-recording = Stop Recording
 mute-audio = Mute audio
 unmute-audio = Unmute audio
 fade-duration = Fade: { $duration }s
+fade-never = Fade: Never
 
 # OCR tooltips
 copy-ocr-text = Copy Recognized Text (O)

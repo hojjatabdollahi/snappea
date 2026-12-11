@@ -1072,7 +1072,16 @@ fn preset_swatches<'a, Msg: Clone + 'static>(
 }
 
 /// How long a freehand stroke lingers before fading, in seconds.
-const FADE_PRESETS: &[f32] = &[1.0, 2.0, 3.0, 5.0, 10.0];
+/// Seconds a stroke stays. Zero is "Never".
+const FADE_PRESETS: &[f32] = &[0.0, 1.0, 2.0, 3.0, 5.0, 10.0];
+
+fn fade_label(secs: f32) -> String {
+    if secs > 0.0 {
+        fl!("fade-duration", duration = (secs as u32))
+    } else {
+        fl!("fade-never")
+    }
+}
 
 /// The microphone audio pill
 const PILL_H: f32 = 32.0;
@@ -1942,7 +1951,7 @@ fn recording_sections<'a, Msg: Clone + 'static>(t: RecordingToolbar<'a, Msg>) ->
                 t.fade_popup_open,
                 t.on_fade_popup.clone(),
             ),
-            text::body(fl!("fade-duration", duration = (t.fade_duration as u32))),
+            text::body(fade_label(t.fade_duration)),
             tooltip::Position::Bottom,
         ));
         if t.fade_popup_open {
@@ -1950,7 +1959,7 @@ fn recording_sections<'a, Msg: Clone + 'static>(t: RecordingToolbar<'a, Msg>) ->
             for &secs in FADE_PRESETS {
                 list = list.push(dropdown_row(
                     None,
-                    fl!("fade-duration", duration = (secs as u32)),
+                    fade_label(secs),
                     (t.fade_duration - secs).abs() < f32::EPSILON,
                     (t.on_select_fade)(secs),
                 ));

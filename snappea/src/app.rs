@@ -759,7 +759,8 @@ impl cosmic::Application for App {
             // Annotation fade timer (50ms for smooth fading), only while there is something to
             // fade. Otherwise it would repaint the full-output overlay 20 times a second with no change.
             if self.recording_indicator.as_ref().is_some_and(|indicator| {
-                !indicator.annotations.is_empty() || indicator.current_stroke.is_some()
+                indicator.pencil_fade_duration > 0.0
+                    && (!indicator.annotations.is_empty() || indicator.current_stroke.is_some())
             }) {
                 subscriptions.push(
                     cosmic::iced::time::every(std::time::Duration::from_millis(50))
