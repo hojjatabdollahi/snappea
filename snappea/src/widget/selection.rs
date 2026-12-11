@@ -1761,6 +1761,10 @@ impl cosmic::iced::core::Widget<Msg, cosmic::Theme, cosmic::Renderer>
         viewport: &cosmic::iced::core::Rectangle,
         translation: iced::Vector,
     ) -> Option<overlay::Element<'b, Msg, cosmic::Theme, cosmic::Renderer>> {
+        // A dimmed output draws no toolbar, so it gets none of its popups either.
+        if !self.output_ctx.is_active_output && self.output_ctx.has_confirmed_selection {
+            return None;
+        }
         let children = self
             .elements_mut()
             .into_iter()
