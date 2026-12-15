@@ -607,7 +607,8 @@ impl UiState {
             shape_popup_open: false,
             color_popup_open: false,
             text_format: viewer_tools::annotate::TextFormat {
-                backdrop: config.text_backdrop,
+                // The fork defaults to a black backdrop; labels here have none.
+                backdrop: viewer_tools::annotate::TextBackdrop::None,
                 ..Default::default()
             },
             text_format_popup_open: false,

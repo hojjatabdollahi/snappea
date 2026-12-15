@@ -264,7 +264,6 @@ pub struct AnnotateSection<'a, Msg> {
     pub text_style_control: Element<'a, Msg>,
     pub text_align_control: Element<'a, Msg>,
     pub on_text_format_popup: Msg,
-    pub text_backdrop_control: Element<'a, Msg>,
     /// The color popup: presets and the custom color.
     pub color_popup_open: bool,
     pub on_color_popup: Msg,
@@ -589,8 +588,6 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
                 font_row,
                 annotate.text_style_control,
                 annotate.text_align_control,
-                text::body(fl!("text-background")),
-                annotate.text_backdrop_control,
             ]
             .spacing(space_xxs);
             pop = pop
