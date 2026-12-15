@@ -178,6 +178,12 @@ pub struct ScreenshotSelectionWidget<'a> {
 /// Index of the toolbar among the children.
 const MENU: usize = 3;
 
+/// The annotation presets, as the picker's default colors.
+const PRESET_COLORS: [cosmic::iced::Color; 6] = {
+    let p = viewer_tools::annotate::AnnotateColor::PRESETS;
+    [p[0].0, p[1].0, p[2].0, p[3].0, p[4].0, p[5].0]
+};
+
 impl<'a> ScreenshotSelectionWidget<'a> {
     /// Create a new widget
     #[allow(clippy::too_many_arguments)]
@@ -189,7 +195,7 @@ impl<'a> ScreenshotSelectionWidget<'a> {
         annotations: &'a AnnotationState,
         detection: &'a DetectionState,
         ui: &'a UiState,
-        color_picker: &'a cosmic::widget::ColorPickerModel,
+        color_picker: &'a cosmic::widget::ColorPickerModel<cosmic::cosmic_theme::palette::Hsva>,
         font_families: &'a [&'static str],
         text_style_model: &'a cosmic::widget::segmented_button::MultiSelectModel,
         text_align_model: &'a cosmic::widget::segmented_button::SingleSelectModel,
@@ -400,6 +406,8 @@ impl<'a> ScreenshotSelectionWidget<'a> {
                     )
                     .on_activate(move |entity| Msg::text(TextAction::BackdropActivated(entity)))
                     .into(),
+                    color_popup_open: ui.color_popup_open,
+                    on_color_popup: Msg::toggle_color_popup(),
                     stroke_popup_open: ui.stroke_popup_open,
                     move_mode: ui.move_mode,
                     // A label being typed counts as an annotation. Pressing move commits it first.
@@ -412,24 +420,19 @@ impl<'a> ScreenshotSelectionWidget<'a> {
                     on_shape_popup: Msg::toggle_shape_popup(),
                     on_stroke_popup: Msg::toggle_stroke_popup(),
                     on_select_tool: Box::new(Msg::set_shape_tool),
-                    on_select_color: Box::new(Msg::set_shape_color),
                     on_select_thickness: Box::new(Msg::set_shape_thickness),
-                    custom_color: color_picker.get_applied_color(),
                     // Built here: `builder` takes a function pointer the generic toolbar cannot supply.
-                    color_picker_panel: (color_picker.get_is_active()
-                        && output_ctx.is_active_output)
-                        .then(|| {
+                    color_picker_panel: (ui.color_popup_open && output_ctx.is_active_output).then(
+                        || {
                             Element::from(
                                 color_picker
                                     .builder(|u| {
                                         Msg::Tool(crate::capture::msg::ToolMsg::ColorPicker(u))
                                     })
-                                    .reset_label(fl!("reset-to-default"))
+                                    .presets(fl!("default-colors"), &PRESET_COLORS)
                                     .build(fl!("recent-colors"), fl!("copy"), fl!("copied")),
                             )
-                        }),
-                    on_color_picker_toggle: Msg::color_picker(
-                        cosmic::widget::color_picker::ColorPickerUpdate::ToggleColorPicker,
+                        },
                     ),
                 }
             },
@@ -596,11 +599,11 @@ impl<'a> ScreenshotSelectionWidget<'a> {
             text_edit_ref: text_edit,
             text_editing: text.and_then(|edit| edit.editing),
             popover_open: ui.shape_popup_open
+                || ui.color_popup_open
                 || ui.stroke_popup_open
                 || ui.font_popup_open
                 || ui.delay_popup_open
-                || ui.settings_drawer_open
-                || color_picker.get_is_active(),
+                || ui.settings_drawer_open,
             qr_codes_for_output,
             ocr_overlays_for_output,
             bg_element,
@@ -1072,6 +1075,8 @@ impl cosmic::iced::core::Widget<Msg, cosmic::Theme, cosmic::Renderer>
             let ui = self.ui;
             let close = if ui.shape_popup_open {
                 Some(Msg::close_shape_popup())
+            } else if ui.color_popup_open {
+                Some(Msg::close_color_popup())
             } else if ui.stroke_popup_open {
                 Some(Msg::close_stroke_popup())
             } else if ui.font_popup_open {

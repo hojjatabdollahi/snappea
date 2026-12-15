@@ -87,8 +87,11 @@ const DELAY_FACE_W: f32 = 33.0;
 /// Gap between the clock and the seconds it is counting.
 const DELAY_LABEL_GAP: u16 = 3;
 
-/// Color swatch diameter in the annotation section.
+/// Color swatch size in the annotation section.
 const SWATCH: f32 = 16.0;
+/// Corner radius of a swatch, and of the ring around a chosen one.
+const SWATCH_RADIUS: f32 = 4.0;
+const SLOT_RADIUS: f32 = 6.0;
 /// The slot a swatch sits in. The selection ring is drawn at its edge.
 const SWATCH_SLOT: f32 = 24.0;
 /// Width of the selection ring.
@@ -106,24 +109,42 @@ const fn ring_fill() -> Color {
 /// Pixelation block sizes.
 const PIXELATE_PRESETS: &[f32] = &[8.0, 12.0, 16.0, 24.0, 32.0, 48.0];
 
-/// A filled color disc the size of a swatch.
+/// A filled rounded square the size of a swatch, with the same border as the
+/// color picker's swatches.
 fn swatch_disc<'a, Msg: 'a>(fill: Color) -> Element<'a, Msg> {
-    cosmic::widget::container(
+    let size = Length::Fixed(SWATCH);
+    let translucent = fill.a < 1.0;
+    let face: Element<'a, Msg> = if translucent {
+        // Over a checkerboard, so the opacity shows, as in the picker's own swatches.
+        cosmic::iced::widget::canvas(cosmic::widget::color_picker::Checkerboard {
+            cell: 4.0,
+            radius: SWATCH_RADIUS,
+            // Leaves room for the border.
+            inset: 1.0,
+            color: Some(fill),
+        })
+        .width(size)
+        .height(size)
+        .into()
+    } else {
         cosmic::iced::widget::space()
-            .width(Length::Fixed(SWATCH))
-            .height(Length::Fixed(SWATCH)),
-    )
-    .class(cosmic::theme::Container::Custom(Box::new(move |_theme| {
-        cosmic::iced::widget::container::Style {
-            background: Some(Background::Color(fill)),
-            border: Border {
-                radius: (SWATCH / 2.0).into(),
+            .width(size)
+            .height(size)
+            .into()
+    };
+    cosmic::widget::container(face)
+        .class(cosmic::theme::Container::Custom(Box::new(move |theme| {
+            cosmic::iced::widget::container::Style {
+                background: (!translucent).then_some(Background::Color(fill)),
+                border: Border {
+                    radius: SWATCH_RADIUS.into(),
+                    width: 1.0,
+                    color: theme.cosmic().palette.neutral_8.into(),
+                },
                 ..Default::default()
-            },
-            ..Default::default()
-        }
-    })))
-    .into()
+            }
+        })))
+        .into()
 }
 
 /// `content` centered in a swatch slot.
@@ -147,7 +168,7 @@ fn ring_disc<'a, Msg: 'a>(ring: Option<Color>) -> Element<'a, Msg> {
         cosmic::iced::widget::container::Style {
             background: Some(Background::Color(ring_fill())),
             border: Border {
-                radius: (SWATCH_SLOT / 2.0).into(),
+                radius: SLOT_RADIUS.into(),
                 width: if ring.is_some() { RING_WIDTH } else { 0.0 },
                 color: ring.unwrap_or(Color::TRANSPARENT),
             },
@@ -218,7 +239,6 @@ use crate::geometry::{Choice, DragState, Rect};
 use crate::widget::capture_button::{Mode as CaptureMode, capture_button};
 use crate::widget::collapse::Collapse;
 use viewer_tools::annotate::{AnnotateColor, STROKE_PRESETS_PX};
-use viewer_widgets::dashed_shape::DashedBorder;
 
 /// Inputs for the annotation section of the toolbar.
 pub struct AnnotateSection<'a, Msg> {
@@ -245,6 +265,9 @@ pub struct AnnotateSection<'a, Msg> {
     pub text_align_control: Element<'a, Msg>,
     pub on_text_format_popup: Msg,
     pub text_backdrop_control: Element<'a, Msg>,
+    /// The color popup: presets and the custom color.
+    pub color_popup_open: bool,
+    pub on_color_popup: Msg,
     pub stroke_popup_open: bool,
     /// Whether clicking picks annotations up instead of drawing
     pub move_mode: bool,
@@ -258,13 +281,9 @@ pub struct AnnotateSection<'a, Msg> {
     pub on_shape_popup: Msg,
     pub on_stroke_popup: Msg,
     pub on_select_tool: Box<dyn Fn(ShapeTool) -> Msg + 'a>,
-    pub on_select_color: Box<dyn Fn(AnnotateColor) -> Msg + 'a>,
     pub on_select_thickness: Box<dyn Fn(f32) -> Msg + 'a>,
-    /// Color applied by the custom picker, if any
-    pub custom_color: Option<Color>,
     /// The picker panel, built by the caller for the same reason. `Some` only while open.
     pub color_picker_panel: Option<Element<'a, Msg>>,
-    pub on_color_picker_toggle: Msg,
 }
 
 /// Chrome for a dropdown panel: opaque background, hairline border, rounded to
@@ -582,56 +601,32 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
         pop.into()
     };
 
-    let accent: Color = cosmic::theme::active().cosmic().accent_color().into();
-    let mut swatches = preset_swatches(annotate.color, &*annotate.on_select_color);
-
-    // The custom color swatch: a dashed ring around a plus until a color is
-    // applied. Then the color, marked like the presets but with a dashed ring.
-    let custom_color = annotate.custom_color;
-    let is_custom = !AnnotateColor::PRESETS.contains(&annotate.color);
-    let custom_face: Element<'a, Msg> = if is_custom && let Some(c) = custom_color {
-        cosmic::iced::widget::stack![
-            ring_disc(None),
-            cosmic::iced::widget::canvas(
-                DashedBorder::circle(accent, RING_WIDTH).dash_pattern(8.0, 2.0)
-            )
-            .width(Length::Fixed(SWATCH_SLOT))
-            .height(Length::Fixed(SWATCH_SLOT)),
-            centered(swatch_disc(c)),
-        ]
-        .width(Length::Fixed(SWATCH_SLOT))
-        .height(Length::Fixed(SWATCH_SLOT))
-        .into()
-    } else {
-        let neutral: Color = cosmic::theme::active().cosmic().palette.neutral_5.into();
-        let plus = cosmic::iced::widget::stack![
-            cosmic::iced::widget::canvas(DashedBorder::circle(neutral, 1.0).dash_pattern(4.0, 2.0))
-                .width(Length::Fixed(SWATCH))
-                .height(Length::Fixed(SWATCH)),
-            centered(
-                toolbar_icon("list-add-symbolic", ICON_PX)
-                    .width(Length::Fixed(12.0))
-                    .height(Length::Fixed(12.0)),
-            ),
-        ]
-        .width(Length::Fixed(SWATCH))
-        .height(Length::Fixed(SWATCH));
-        swatch_slot(plus.into(), None)
-    };
-
-    let picker_trigger = button::custom(custom_face)
-        .padding(0)
-        .class(cosmic::theme::Button::Icon)
-        .on_press(annotate.on_color_picker_toggle.clone());
-
-    let mut picker = cosmic::widget::popover(picker_trigger);
-    if let Some(panel) = annotate.color_picker_panel {
-        picker = picker
-            .popup(popup_panel(panel).width(Length::Fixed(264.0)))
+    // One color button. Its popup is the color picker, with the presets in it.
+    let color_trigger = tooltip(
+        button::custom(
+            row![
+                swatch_slot(swatch_disc(annotate.color.into()), None),
+                toolbar_icon("pan-down-symbolic", 24)
+                    .width(Length::Fixed(CHEVRON))
+                    .height(Length::Fixed(CHEVRON)),
+            ]
+            .spacing(BTN_GAP)
+            .align_y(cosmic::iced::core::Alignment::Center),
+        )
+        .selected(annotate.color_popup_open)
+        .class(tool_toggle_class(annotate.color_popup_open))
+        .padding([BTN_PADDING, DROPDOWN_PADDING])
+        .on_press(annotate.on_color_popup.clone()),
+        text::body(fl!("color")),
+        tooltip::Position::Bottom,
+    );
+    let mut color_pop = cosmic::widget::popover(color_trigger);
+    if let Some(picker) = annotate.color_picker_panel {
+        color_pop = color_pop
+            .popup(popup_panel(picker).width(Length::Fixed(264.0)))
             .position(popup_position)
-            .on_close(annotate.on_color_picker_toggle.clone());
+            .on_close(annotate.on_color_popup.clone());
     }
-    swatches = swatches.push(Element::from(picker));
 
     row![
         btn_move,
@@ -649,7 +644,7 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
             size_dropdown
         },
         group_divider(),
-        swatches,
+        Element::from(color_pop),
     ]
     .spacing(BTN_GAP)
     .align_y(cosmic::iced::core::Alignment::Center)

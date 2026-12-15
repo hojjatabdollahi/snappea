@@ -518,6 +518,7 @@ pub struct UiState {
     /// Which tool the dropdown is set to.
     pub shape_choice: ShapeTool,
     pub shape_popup_open: bool,
+    pub color_popup_open: bool,
     /// Format for the next text label, and for the one being typed.
     pub text_format: viewer_tools::annotate::TextFormat,
     /// The font/size/style popup
@@ -604,6 +605,7 @@ impl UiState {
             primary_shape_tool: config.primary_shape_tool,
             shape_choice: config.shape_choice.or_first_of(ShapeTool::SHAPES),
             shape_popup_open: false,
+            color_popup_open: false,
             text_format: viewer_tools::annotate::TextFormat {
                 backdrop: config.text_backdrop,
                 ..Default::default()
@@ -650,6 +652,7 @@ impl UiState {
 
     pub const fn close_all_popups(&mut self) {
         self.shape_popup_open = false;
+        self.color_popup_open = false;
         self.text_format_popup_open = false;
         self.delay_popup_open = false;
         self.stroke_popup_open = false;

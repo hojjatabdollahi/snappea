@@ -10,6 +10,8 @@ text-background = Background
 backdrop-none = None
 backdrop-white = White
 backdrop-black = Black
+color = Color
+default-colors = Default colors
 type-here = Type here...
 move-toolbar = Drag to Move Toolbar
 screenshot-mode = Screenshot Mode
@@ -54,7 +56,6 @@ delete-annotation = Delete selected annotation
 # Color picker
 hex = Hex
 rgb = RGB
-reset-to-default = Reset to default
 recent-colors = Recent colors
 copy = Copy
 copied = Copied!

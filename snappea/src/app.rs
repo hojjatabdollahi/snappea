@@ -52,7 +52,7 @@ pub struct App {
     pub wayland_helper: crate::wayland::WaylandHelper,
     pub outputs: Vec<OutputState>,
     pub qr_scan: Option<cosmic::iced::task::Handle>,
-    pub color_picker: cosmic::widget::ColorPickerModel,
+    pub color_picker: cosmic::widget::ColorPickerModel<cosmic::cosmic_theme::palette::Hsva>,
     pub text: Option<crate::capture::text::TextEdit>,
     pub font_families: Vec<&'static str>,
     pub text_style_model: cosmic::widget::segmented_button::MultiSelectModel,
@@ -408,11 +408,13 @@ impl cosmic::Application for App {
                 color_picker: cosmic::widget::ColorPickerModel::new(
                     fl!("hex"),
                     fl!("rgb"),
-                    None,
-                    Some(cosmic::iced::Color::BLACK),
+                    Some(crate::config::Config::default().shape_color.0),
+                    // Opens on the saved annotation color.
+                    Some(crate::config::Config::load().shape_color.0),
                 )
                 .width(cosmic::iced::Length::Fixed(248.0))
-                .height(cosmic::iced::Length::Fixed(148.0)),
+                .height(cosmic::iced::Length::Fixed(148.0))
+                .with_alpha(),
                 text: None,
                 font_families: viewer_tools::annotate::font_families(),
                 text_style_model: crate::capture::text::text_style_model(),

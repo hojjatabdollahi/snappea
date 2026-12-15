@@ -85,11 +85,14 @@ pub enum ToolMsg {
     SetShapeTool(ShapeTool),
     CycleShapeTool,
     ShapePopup(ToolPopupAction),
+    ColorPopup(ToolPopupAction),
     DelayPopup(ToolPopupAction),
     StrokePopup(ToolPopupAction),
     FontPopup(ToolPopupAction),
     SetAnnotateColor(AnnotateColor),
-    ColorPicker(cosmic::widget::color_picker::ColorPickerUpdate),
+    ColorPicker(
+        cosmic::widget::color_picker::ColorPickerUpdate<cosmic::cosmic_theme::palette::Hsva>,
+    ),
     SetShapeThickness(f32),
     RedactModeToggle,
     CycleRedactTool,
@@ -295,6 +298,12 @@ impl Msg {
     pub const fn close_shape_popup() -> Self {
         Self::Tool(ToolMsg::ShapePopup(ToolPopupAction::Close))
     }
+    pub const fn toggle_color_popup() -> Self {
+        Self::Tool(ToolMsg::ColorPopup(ToolPopupAction::Toggle))
+    }
+    pub const fn close_color_popup() -> Self {
+        Self::Tool(ToolMsg::ColorPopup(ToolPopupAction::Close))
+    }
     pub const fn close_stroke_popup() -> Self {
         Self::Tool(ToolMsg::StrokePopup(ToolPopupAction::Close))
     }
@@ -482,7 +491,11 @@ impl Msg {
     pub const fn toggle_delay_popup() -> Self {
         Self::Tool(ToolMsg::DelayPopup(ToolPopupAction::Toggle))
     }
-    pub const fn color_picker(update: cosmic::widget::color_picker::ColorPickerUpdate) -> Self {
+    pub const fn color_picker(
+        update: cosmic::widget::color_picker::ColorPickerUpdate<
+            cosmic::cosmic_theme::palette::Hsva,
+        >,
+    ) -> Self {
         Self::Tool(ToolMsg::ColorPicker(update))
     }
     pub const fn toggle_capture_mode(is_video: bool) -> Self {
