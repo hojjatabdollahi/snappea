@@ -3,6 +3,32 @@
 All notable changes to SnapPea are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.6.0] - 2026-12-16
+
+### Added
+
+- Ctrl+C copies the selection and closes. Ctrl+Shift+S opens a Save As dialog.
+- The color button opens a color picker with default colors, recent colors and opacity.
+- Recording annotations can be set to never fade.
+- Video editor: closing with unsaved changes asks whether to save them. Save is disabled until something changes.
+
+### Changed
+
+- The delayed capture countdown shows the remaining seconds in a bigger font.
+- Letter shortcuts work with Caps Lock on.
+- The highlighter cursor uses the highlighter icon.
+- Video editor: the button that deletes the recording is labelled Delete.
+
+### Removed
+
+- Text annotations no longer have a background option.
+
+### Fixed
+
+- The settings menu no longer appears on a display where the toolbar is hidden.
+- Recording no longer writes to a frame that is still being encoded.
+- Disabled toolbar icons use the right color.
+
 ## [1.5.0] - 2026-12-07
 
 ### Added
