@@ -510,10 +510,16 @@ impl<Message: Clone + 'static> canvas::Program<Message, cosmic::Theme, cosmic::R
                 );
             }
             const PENCIL_ICON: f32 = 24.0;
-            // The tip of the pencil in `pencil-symbolic.svg` as fractions of its 16px box.
+            // The tip of the tool in its icon, as fractions of the 16px box. The
+            // highlighter's marker points the same way and ends at the same spot.
             const TIP: (f32, f32) = (1.1 / 16.0, 13.9 / 16.0);
+            let tool = if self.highlighter_mode {
+                crate::config::ShapeTool::Highlighter
+            } else {
+                crate::config::ShapeTool::Pen
+            };
             let pencil = cosmic::widget::icon::Icon::from(
-                cosmic::widget::icon::from_name(crate::config::ShapeTool::Pen.icon_name()).size(24),
+                cosmic::widget::icon::from_name(tool.icon_name()).size(24),
             )
             .into_svg_handle();
             if let Some(handle) = pencil {
