@@ -36,6 +36,30 @@ struct Export {
     close_when_done: bool,
 }
 
+/// The edits that change what Save writes
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Edits {
+    trim_start: f64,
+    trim_end: f64,
+    speed: f64,
+    audio: bool,
+    /// index into `export::VIDEO_FPS`
+    video_fps: usize,
+}
+
+impl Edits {
+    /// Whether these differ from the `duration` long file as it was opened, and
+    /// from the `saved` copy, if one was written
+    fn unsaved(self, duration: f64, saved: Option<Self>) -> bool {
+        let untouched = self.trim_start <= 0.0
+            && self.trim_end >= duration
+            && (self.speed - 1.0).abs() < f64::EPSILON
+            && self.audio
+            && self.video_fps == 0;
+        !untouched && Some(self) != saved
+    }
+}
+
 pub struct Editor {
     core: cosmic::Core,
     path: PathBuf,
@@ -69,6 +93,10 @@ pub struct Editor {
 
     export: Option<Export>,
     export_generation: u64,
+    /// The edits in the last copy written, so closing after it does not ask
+    saved: Option<Edits>,
+    /// The close dialog is up
+    confirm_close: bool,
 
     source_codec: Option<Codec>,
     /// Encoders that work here, `Encoder::fallback` until the probe finishes
@@ -131,6 +159,7 @@ pub enum Message {
     SaveAs,
     SaveAsChosen(Format, Option<Encoder>, Option<PathBuf>),
     Discard,
+    ConfirmClose,
     Close,
 }
 
@@ -156,12 +185,38 @@ impl Editor {
         }
     }
 
+    const fn edits(&self) -> Edits {
+        Edits {
+            trim_start: self.trim_start,
+            trim_end: self.trim_end,
+            speed: self.speed,
+            audio: self.audio,
+            video_fps: self.video_fps,
+        }
+    }
+
+    /// Whether closing now would lose edits
+    fn has_changes(&self) -> bool {
+        self.edits().unsaved(self.duration, self.saved)
+    }
+
+    /// Whether Save has anything to write.
+    pub(super) fn can_save(&self) -> bool {
+        self.has_changes()
+            || self
+                .save_dir()
+                .is_some_and(|dir| self.path.parent() != Some(dir.as_path()))
+    }
+
     /// snappea's video folder
-    fn save_path(&self) -> Option<PathBuf> {
-        let dir = self.save_location.dir().or_else(|| {
+    fn save_dir(&self) -> Option<PathBuf> {
+        self.save_location.dir().or_else(|| {
             (!self.custom_save_path.is_empty()).then(|| PathBuf::from(&self.custom_save_path))
-        });
-        let Some(dir) = dir else {
+        })
+    }
+
+    fn save_path(&self) -> Option<PathBuf> {
+        let Some(dir) = self.save_dir() else {
             return Some(self.path.clone());
         };
         if let Err(e) = std::fs::create_dir_all(&dir) {
@@ -382,6 +437,8 @@ impl Application for Editor {
             peaks: Vec::new(),
             export: None,
             export_generation: 0,
+            saved: None,
+            confirm_close: false,
             quality: 1,
             gif_fps: 1,
             gif_scale: 0,
@@ -574,8 +631,9 @@ impl Application for Editor {
             Message::DurationChanged(duration) => {
                 let secs = duration.as_secs_f64();
                 if secs > 0.0 {
+                    let untrimmed = self.trim_end >= self.duration;
                     self.duration = secs;
-                    if self.trim_end <= 0.0 || self.trim_end > secs {
+                    if untrimmed || self.trim_end <= 0.0 || self.trim_end > secs {
                         self.trim_end = secs;
                     }
                 }
@@ -652,6 +710,7 @@ impl Application for Editor {
                 match result {
                     Ok(size) => {
                         log::info!("wrote {} ({size} bytes)", export.out.display());
+                        self.saved = Some(self.edits());
                         if export.close_when_done {
                             let body = fl!("saved-to", path = export.out.display().to_string());
                             return Task::perform(
@@ -684,9 +743,11 @@ impl Application for Editor {
                 return self.save_dialog(format, self.out_encoder(format));
             }
             Message::SaveAsChosen(format, encoder, Some(path)) => {
-                return self.begin_export(path, format, encoder, false);
+                // Asked for from the close dialog, the editor closes after it.
+                return self.begin_export(path, format, encoder, self.confirm_close);
             }
             Message::SaveAsChosen(_, _, None) | Message::SaveFolderChosen(None) => {}
+            Message::ConfirmClose => self.confirm_close = true,
             Message::Close => std::process::exit(0),
             Message::Discard => {
                 let _ = std::fs::remove_file(&self.path);
@@ -706,6 +767,17 @@ impl Application for Editor {
 
     fn dialog(&self) -> Option<cosmic::Element<'_, Self::Message>> {
         view::dialog(self)
+    }
+
+    /// Closing with unsaved edits asks first
+    fn on_app_exit(&mut self) -> Option<Self::Message> {
+        self.has_changes().then_some(Message::ConfirmClose)
+    }
+
+    /// Escape backs out of the close dialog
+    fn on_escape(&mut self) -> Task<Self::Message> {
+        self.confirm_close = false;
+        Task::none()
     }
 
     fn view(&self) -> cosmic::Element<'_, Self::Message> {

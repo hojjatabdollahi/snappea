@@ -60,44 +60,90 @@ pub const MAGNIFIER_MAX_ZOOM: f32 = 10.0;
 /// Minimum distance between two sampled freehand points, in logical units.
 const PENCIL_MIN_STEP: f32 = 1.5;
 
-/// Drive the color picker and adopt the color it applies. `AppliedColor`,
-/// `ActionFinished` and `ToggleColorPicker` can all carry one, as in cosmic-viewer.
+/// Shut the color picker if it is open, and save the color it left behind.
+/// Colors from the picker apply live, unsaved, while it is open.
+pub fn close_picker(app: &mut App) {
+    use cosmic::widget::color_picker::ColorPickerUpdate;
+    if app.color_picker.get_is_active() {
+        _ = app
+            .color_picker
+            .update::<crate::app::Msg>(ColorPickerUpdate::ToggleColorPicker);
+        if let Some(capture) = app.capture.as_ref() {
+            save_tool_config(capture);
+        }
+    }
+}
+
+/// Drive the color picker and apply each color it lands on: the color field and
+/// hue, a recent color, a typed hex, or a reset.
 pub fn handle_color_picker(
     app: &mut App,
-    update: cosmic::widget::color_picker::ColorPickerUpdate,
+    update: cosmic::widget::color_picker::ColorPickerUpdate<cosmic::cosmic_theme::palette::Hsva>,
 ) -> cosmic::Task<crate::app::Msg> {
+    use cosmic::cosmic_theme::palette::{FromColor, Srgb};
     use cosmic::widget::color_picker::ColorPickerUpdate;
 
     let was_active = app.color_picker.get_is_active();
-    let adopts = matches!(
+
+    if matches!(update, ColorPickerUpdate::ToggleColorPicker) {
+        if was_active {
+            close_picker(app);
+        } else {
+            _ = app.color_picker.update::<crate::app::Msg>(update);
+        }
+        return cosmic::Task::none();
+    }
+
+    let live = match update {
+        ColorPickerUpdate::ActiveColor(hsva) => Some(cosmic::iced::Color {
+            a: hsva.alpha,
+            ..Srgb::from_color(hsva.color).into()
+        }),
+        _ => None,
+    };
+    let lands = matches!(
         update,
         ColorPickerUpdate::AppliedColor
             | ColorPickerUpdate::ActionFinished
-            | ColorPickerUpdate::ToggleColorPicker
+            | ColorPickerUpdate::Reset
     );
-    // Closing on a color counts only if the panel was open to begin with.
-    let closing = matches!(update, ColorPickerUpdate::ToggleColorPicker);
     let applies = matches!(update, ColorPickerUpdate::AppliedColor);
 
-    // The picker's own task carries widget-internal work. Its result is not
-    // something this app acts on.
+    // The picker's own task carries widget-internal work, like copying the hex.
     let task: cosmic::Task<crate::app::Msg> = app
         .color_picker
         .update::<crate::app::Msg>(update)
         .map(|_| crate::app::Msg::Ignore);
-
-    if adopts
-        && (!closing || was_active)
-        && let Some(color) = app.color_picker.get_applied_color()
-    {
-        let _ = handle_tool_msg(app, ToolMsg::SetAnnotateColor(AnnotateColor(color)));
-    }
-
-    // Confirming closes the panel, like choosing a preset.
-    if applies && app.color_picker.get_is_active() {
+    // libcosmic shuts the picker when a drag on the hue or the color field ends.
+    // The color is taken, but the picker stays up for more picking.
+    if was_active && !applies && !app.color_picker.get_is_active() {
         _ = app
             .color_picker
             .update::<crate::app::Msg>(ColorPickerUpdate::ToggleColorPicker);
+    }
+
+    let color = live.or_else(|| {
+        lands
+            .then(|| app.color_picker.get_applied_color())
+            .flatten()
+    });
+    if let Some(color) = color {
+        if let Some(edit) = &mut app.text {
+            edit.recolor(color);
+        }
+        if let Some(capture) = app.capture.as_mut() {
+            apply_tool(capture, ToolMsg::SetAnnotateColor(AnnotateColor(color)));
+        }
+    }
+
+    // Apply confirms: the picker closes, and that saves.
+    if applies {
+        if !app.color_picker.get_is_active() {
+            _ = app
+                .color_picker
+                .update::<crate::app::Msg>(ColorPickerUpdate::ToggleColorPicker);
+        }
+        close_picker(app);
     }
 
     task
@@ -119,9 +165,7 @@ pub const fn ends_text_edit(msg: &Msg) -> bool {
             | ToolMsg::ShapeModeToggle
             | ToolMsg::AnnotateModeToggle
             | ToolMsg::RedactModeToggle
-            | ToolMsg::ShapePopup(ToolPopupAction::Toggle)
-            | ToolMsg::FreehandPopup(ToolPopupAction::Toggle)
-            | ToolMsg::LensPopup(ToolPopupAction::Toggle),
+            | ToolMsg::ShapePopup(ToolPopupAction::Toggle),
         ) => true,
         // Changing what is being captured moves the ground under the label.
         Msg::Select(_) => true,
@@ -196,6 +240,11 @@ pub fn handle_tool_msg(app: &mut App, msg: ToolMsg) -> cosmic::Task<crate::app::
             if let Some(edit) = &mut app.text {
                 edit.recolor(color.0);
             }
+            // A swatch was clicked, so the picker is done, and so is the popup.
+            close_picker(app);
+            if let Some(capture) = app.capture.as_mut() {
+                capture.ui.color_popup_open = false;
+            }
         }
         _ => {}
     }
@@ -205,6 +254,16 @@ pub fn handle_tool_msg(app: &mut App, msg: ToolMsg) -> cosmic::Task<crate::app::
         if needs_save {
             save_tool_config(capture);
         }
+    }
+    // The picker is the color popup. It opens and goes away with it.
+    if app.capture.as_ref().is_some_and(|c| c.ui.color_popup_open) {
+        if !app.color_picker.get_is_active() {
+            _ = app.color_picker.update::<crate::app::Msg>(
+                cosmic::widget::color_picker::ColorPickerUpdate::ToggleColorPicker,
+            );
+        }
+    } else {
+        close_picker(app);
     }
     cosmic::Task::none()
 }
@@ -1326,6 +1385,16 @@ pub fn apply_tool(capture: &mut Capture, msg: ToolMsg) -> bool {
             handle_shape_popup(capture, action);
             false
         }
+        ToolMsg::ColorPopup(action) => {
+            capture.ui.color_popup_open = resolve_popup(capture.ui.color_popup_open, action);
+            if capture.ui.color_popup_open {
+                capture.ui.stroke_popup_open = false;
+                capture.ui.font_popup_open = false;
+                capture.ui.shape_popup_open = false;
+                capture.ui.text_format_popup_open = false;
+            }
+            false
+        }
         ToolMsg::AnnotateModeToggle => {
             capture.ui.annotate_mode = !capture.ui.annotate_mode;
             if capture.ui.annotate_mode {
@@ -1344,32 +1413,11 @@ pub fn apply_tool(capture: &mut Capture, msg: ToolMsg) -> bool {
             }
             false
         }
-        ToolMsg::FreehandPopup(action) => {
-            // The slot's tool comes into hand with its dropdown, as for shapes.
-            if resolve_popup(capture.ui.freehand_popup_open, action) {
-                set_primary_shape_tool(capture, capture.ui.freehand_choice);
-                capture.ui.freehand_popup_open = true;
-            } else {
-                capture.ui.freehand_popup_open = false;
-            }
-            false
-        }
-        ToolMsg::LensPopup(action) => {
-            if resolve_popup(capture.ui.lens_popup_open, action) {
-                set_primary_shape_tool(capture, capture.ui.lens_choice);
-                capture.ui.lens_popup_open = true;
-            } else {
-                capture.ui.lens_popup_open = false;
-            }
-            false
-        }
         ToolMsg::StrokePopup(action) => {
             capture.ui.stroke_popup_open = resolve_popup(capture.ui.stroke_popup_open, action);
             if capture.ui.stroke_popup_open {
                 capture.ui.font_popup_open = false;
                 capture.ui.shape_popup_open = false;
-                capture.ui.freehand_popup_open = false;
-                capture.ui.lens_popup_open = false;
             }
             false
         }
@@ -1448,10 +1496,7 @@ pub fn save_tool_config(capture: &Capture) {
         use cosmic_config::ConfigSet;
         tx.set("primary_shape_tool", ui.primary_shape_tool)?;
         tx.set("shape_choice", ui.shape_choice)?;
-        tx.set("freehand_choice", ui.freehand_choice)?;
-        tx.set("lens_choice", ui.lens_choice)?;
         tx.set("shape_color", ui.shape_color)?;
-        tx.set("text_backdrop", ui.text_format.backdrop)?;
         tx.set("shape_thickness", ui.shape_thickness)?;
         tx.set("highlighter_thickness", ui.highlighter_thickness)?;
         tx.set("primary_redact_tool", ui.primary_redact_tool)?;
@@ -1528,12 +1573,6 @@ fn set_primary_shape_tool(capture: &mut Capture, tool: ShapeTool) {
     // Remember it for its slot, in this session and the next.
     if ShapeTool::SHAPES.contains(&tool) {
         capture.ui.shape_choice = tool;
-    }
-    if ShapeTool::FREEHAND.contains(&tool) {
-        capture.ui.freehand_choice = tool;
-    }
-    if ShapeTool::LENS.contains(&tool) {
-        capture.ui.lens_choice = tool;
     }
     // Arming a tool leaves move mode.
     capture.ui.move_mode = false;

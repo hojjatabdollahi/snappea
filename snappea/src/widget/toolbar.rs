@@ -87,8 +87,11 @@ const DELAY_FACE_W: f32 = 33.0;
 /// Gap between the clock and the seconds it is counting.
 const DELAY_LABEL_GAP: u16 = 3;
 
-/// Color swatch diameter in the annotation section.
+/// Color swatch size in the annotation section.
 const SWATCH: f32 = 16.0;
+/// Corner radius of a swatch, and of the ring around a chosen one.
+const SWATCH_RADIUS: f32 = 4.0;
+const SLOT_RADIUS: f32 = 6.0;
 /// The slot a swatch sits in. The selection ring is drawn at its edge.
 const SWATCH_SLOT: f32 = 24.0;
 /// Width of the selection ring.
@@ -106,24 +109,42 @@ const fn ring_fill() -> Color {
 /// Pixelation block sizes.
 const PIXELATE_PRESETS: &[f32] = &[8.0, 12.0, 16.0, 24.0, 32.0, 48.0];
 
-/// A filled color disc the size of a swatch.
+/// A filled rounded square the size of a swatch, with the same border as the
+/// color picker's swatches.
 fn swatch_disc<'a, Msg: 'a>(fill: Color) -> Element<'a, Msg> {
-    cosmic::widget::container(
+    let size = Length::Fixed(SWATCH);
+    let translucent = fill.a < 1.0;
+    let face: Element<'a, Msg> = if translucent {
+        // Over a checkerboard, so the opacity shows, as in the picker's own swatches.
+        cosmic::iced::widget::canvas(cosmic::widget::color_picker::Checkerboard {
+            cell: 4.0,
+            radius: SWATCH_RADIUS,
+            // Leaves room for the border.
+            inset: 1.0,
+            color: Some(fill),
+        })
+        .width(size)
+        .height(size)
+        .into()
+    } else {
         cosmic::iced::widget::space()
-            .width(Length::Fixed(SWATCH))
-            .height(Length::Fixed(SWATCH)),
-    )
-    .class(cosmic::theme::Container::Custom(Box::new(move |_theme| {
-        cosmic::iced::widget::container::Style {
-            background: Some(Background::Color(fill)),
-            border: Border {
-                radius: (SWATCH / 2.0).into(),
+            .width(size)
+            .height(size)
+            .into()
+    };
+    cosmic::widget::container(face)
+        .class(cosmic::theme::Container::Custom(Box::new(move |theme| {
+            cosmic::iced::widget::container::Style {
+                background: (!translucent).then_some(Background::Color(fill)),
+                border: Border {
+                    radius: SWATCH_RADIUS.into(),
+                    width: 1.0,
+                    color: theme.cosmic().palette.neutral_8.into(),
+                },
                 ..Default::default()
-            },
-            ..Default::default()
-        }
-    })))
-    .into()
+            }
+        })))
+        .into()
 }
 
 /// `content` centered in a swatch slot.
@@ -147,7 +168,7 @@ fn ring_disc<'a, Msg: 'a>(ring: Option<Color>) -> Element<'a, Msg> {
         cosmic::iced::widget::container::Style {
             background: Some(Background::Color(ring_fill())),
             border: Border {
-                radius: (SWATCH_SLOT / 2.0).into(),
+                radius: SLOT_RADIUS.into(),
                 width: if ring.is_some() { RING_WIDTH } else { 0.0 },
                 color: ring.unwrap_or(Color::TRANSPARENT),
             },
@@ -218,17 +239,14 @@ use crate::geometry::{Choice, DragState, Rect};
 use crate::widget::capture_button::{Mode as CaptureMode, capture_button};
 use crate::widget::collapse::Collapse;
 use viewer_tools::annotate::{AnnotateColor, STROKE_PRESETS_PX};
-use viewer_widgets::dashed_shape::DashedBorder;
 
 /// Inputs for the annotation section of the toolbar.
 pub struct AnnotateSection<'a, Msg> {
     /// Whether the toolbar is showing the annotation tools
     pub active: bool,
-    /// What each shared slot is set to. The slots keep their own settings, so
-    /// picking a highlighter does not reset the shapes slot to a rectangle.
+    /// What the dropdown is set to. It keeps its choice, so picking the arrow
+    /// does not reset it.
     pub shape_choice: ShapeTool,
-    pub freehand_choice: ShapeTool,
-    pub lens_choice: ShapeTool,
     /// The tool actually drawing, if any. `tool` is only the last one chosen.
     pub active_tool: Option<ShapeTool>,
     pub color: AnnotateColor,
@@ -237,10 +255,6 @@ pub struct AnnotateSection<'a, Msg> {
     pub pixelate_block_size: f32,
     pub magnifier_ring_width: f32,
     pub shape_popup_open: bool,
-    /// Whether the pen/highlighter dropdown is open
-    pub freehand_popup_open: bool,
-    /// Whether the magnifier/pixelate dropdown is open
-    pub lens_popup_open: bool,
     /// Text: the font, size and style popup
     pub text_format_popup_open: bool,
     /// Font family, size and format controls, built by the caller: `dropdown` wants
@@ -250,7 +264,9 @@ pub struct AnnotateSection<'a, Msg> {
     pub text_style_control: Element<'a, Msg>,
     pub text_align_control: Element<'a, Msg>,
     pub on_text_format_popup: Msg,
-    pub text_backdrop_control: Element<'a, Msg>,
+    /// The color popup: presets and the custom color.
+    pub color_popup_open: bool,
+    pub on_color_popup: Msg,
     pub stroke_popup_open: bool,
     /// Whether clicking picks annotations up instead of drawing
     pub move_mode: bool,
@@ -262,17 +278,11 @@ pub struct AnnotateSection<'a, Msg> {
     pub on_delete_selected: Msg,
     pub on_toggle: Msg,
     pub on_shape_popup: Msg,
-    pub on_freehand_popup: Msg,
-    pub on_lens_popup: Msg,
     pub on_stroke_popup: Msg,
     pub on_select_tool: Box<dyn Fn(ShapeTool) -> Msg + 'a>,
-    pub on_select_color: Box<dyn Fn(AnnotateColor) -> Msg + 'a>,
     pub on_select_thickness: Box<dyn Fn(f32) -> Msg + 'a>,
-    /// Color applied by the custom picker, if any
-    pub custom_color: Option<Color>,
     /// The picker panel, built by the caller for the same reason. `Some` only while open.
     pub color_picker_panel: Option<Element<'a, Msg>>,
-    pub on_color_picker_toggle: Msg,
 }
 
 /// Chrome for a dropdown panel: opaque background, hairline border, rounded to
@@ -449,12 +459,17 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
         .into()
     };
 
-    // Tools that share a slot show whichever was picked last, to keep the toolbar narrow.
-    let slot = |tools: &'static [ShapeTool], shown: ShapeTool, open: bool, on_toggle: &Msg| {
+    // The dropdown shows whichever of its tools was picked last, to keep the toolbar narrow.
+    let btn_shapes = {
+        let tools = ShapeTool::SHAPES;
+        let shown = annotate.shape_choice;
         let active = annotate.active_tool.is_some_and(|t| tools.contains(&t));
-        let mut pop =
-            cosmic::widget::popover(dropdown_trigger(shown.icon_name(), active, on_toggle.clone()));
-        if open {
+        let mut pop = cosmic::widget::popover(dropdown_trigger(
+            shown.icon_name(),
+            active,
+            annotate.on_shape_popup.clone(),
+        ));
+        if annotate.shape_popup_open {
             let mut list = cosmic::iced::widget::column![].spacing(2);
             for &tool in tools {
                 list = list.push(dropdown_row(
@@ -467,30 +482,11 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
             pop = pop
                 .popup(popup_panel(list).width(Length::Fixed(180.0)))
                 .position(popup_position)
-                .on_close(on_toggle.clone());
+                .on_close(annotate.on_shape_popup.clone());
         }
         Element::from(pop)
     };
-    let btn_freehand = slot(
-        ShapeTool::FREEHAND,
-        annotate.freehand_choice,
-        annotate.freehand_popup_open,
-        &annotate.on_freehand_popup,
-    );
-    let btn_lens = slot(
-        ShapeTool::LENS,
-        annotate.lens_choice,
-        annotate.lens_popup_open,
-        &annotate.on_lens_popup,
-    );
-    let btn_shapes = slot(
-        ShapeTool::SHAPES,
-        annotate.shape_choice,
-        annotate.shape_popup_open,
-        &annotate.on_shape_popup,
-    );
-    let btn_arrow = tool_btn(ShapeTool::Arrow, (annotate.on_select_tool)(ShapeTool::Arrow));
-    let btn_text = tool_btn(ShapeTool::Text, (annotate.on_select_tool)(ShapeTool::Text));
+    let btn = |tool: ShapeTool| tool_btn(tool, (annotate.on_select_tool)(tool));
 
     // Move is disabled, not hidden, so the buttons beside it do not shift.
     let btn_move = tooltip(
@@ -592,8 +588,6 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
                 font_row,
                 annotate.text_style_control,
                 annotate.text_align_control,
-                text::body(fl!("text-background")),
-                annotate.text_backdrop_control,
             ]
             .spacing(space_xxs);
             pop = pop
@@ -604,66 +598,42 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
         pop.into()
     };
 
-    let accent: Color = cosmic::theme::active().cosmic().accent_color().into();
-    let mut swatches = preset_swatches(annotate.color, &*annotate.on_select_color);
-
-    // The custom color swatch: a dashed ring around a plus until a color is
-    // applied. Then the color, marked like the presets but with a dashed ring.
-    let custom_color = annotate.custom_color;
-    let is_custom = !AnnotateColor::PRESETS.contains(&annotate.color);
-    let custom_face: Element<'a, Msg> = if is_custom && let Some(c) = custom_color {
-        cosmic::iced::widget::stack![
-            ring_disc(None),
-            cosmic::iced::widget::canvas(
-                DashedBorder::circle(accent, RING_WIDTH).dash_pattern(8.0, 2.0)
-            )
-            .width(Length::Fixed(SWATCH_SLOT))
-            .height(Length::Fixed(SWATCH_SLOT)),
-            centered(swatch_disc(c)),
-        ]
-        .width(Length::Fixed(SWATCH_SLOT))
-        .height(Length::Fixed(SWATCH_SLOT))
-        .into()
-    } else {
-        let neutral: Color = cosmic::theme::active().cosmic().palette.neutral_5.into();
-        let plus = cosmic::iced::widget::stack![
-            cosmic::iced::widget::canvas(DashedBorder::circle(neutral, 1.0).dash_pattern(4.0, 2.0))
-                .width(Length::Fixed(SWATCH))
-                .height(Length::Fixed(SWATCH)),
-            centered(
-                toolbar_icon("list-add-symbolic", ICON_PX)
-                    .width(Length::Fixed(12.0))
-                    .height(Length::Fixed(12.0)),
-            ),
-        ]
-        .width(Length::Fixed(SWATCH))
-        .height(Length::Fixed(SWATCH));
-        swatch_slot(plus.into(), None)
-    };
-
-    let picker_trigger = button::custom(custom_face)
-        .padding(0)
-        .class(cosmic::theme::Button::Icon)
-        .on_press(annotate.on_color_picker_toggle.clone());
-
-    let mut picker = cosmic::widget::popover(picker_trigger);
-    if let Some(panel) = annotate.color_picker_panel {
-        picker = picker
-            .popup(popup_panel(panel).width(Length::Fixed(264.0)))
+    // One color button. Its popup is the color picker, with the presets in it.
+    let color_trigger = tooltip(
+        button::custom(
+            row![
+                swatch_slot(swatch_disc(annotate.color.into()), None),
+                toolbar_icon("pan-down-symbolic", 24)
+                    .width(Length::Fixed(CHEVRON))
+                    .height(Length::Fixed(CHEVRON)),
+            ]
+            .spacing(BTN_GAP)
+            .align_y(cosmic::iced::core::Alignment::Center),
+        )
+        .selected(annotate.color_popup_open)
+        .class(tool_toggle_class(annotate.color_popup_open))
+        .padding([BTN_PADDING, DROPDOWN_PADDING])
+        .on_press(annotate.on_color_popup.clone()),
+        text::body(fl!("color")),
+        tooltip::Position::Bottom,
+    );
+    let mut color_pop = cosmic::widget::popover(color_trigger);
+    if let Some(picker) = annotate.color_picker_panel {
+        color_pop = color_pop
+            .popup(popup_panel(picker).width(Length::Fixed(264.0)))
             .position(popup_position)
-            .on_close(annotate.on_color_picker_toggle.clone());
+            .on_close(annotate.on_color_popup.clone());
     }
-    swatches = swatches.push(Element::from(picker));
 
     row![
         btn_move,
         btn_delete,
         group_divider(),
-        btn_lens,
-        btn_text,
-        btn_freehand,
-        btn_arrow,
+        btn(ShapeTool::Arrow),
+        btn(ShapeTool::Rectangle),
         btn_shapes,
+        btn(ShapeTool::Text),
+        btn(ShapeTool::Pen),
         group_divider(),
         if text_armed {
             text_format_dropdown
@@ -671,7 +641,7 @@ fn build_annotate_row<'a, Msg: Clone + 'static>(
             size_dropdown
         },
         group_divider(),
-        swatches,
+        Element::from(color_pop),
     ]
     .spacing(BTN_GAP)
     .align_y(cosmic::iced::core::Alignment::Center)
@@ -1094,7 +1064,16 @@ fn preset_swatches<'a, Msg: Clone + 'static>(
 }
 
 /// How long a freehand stroke lingers before fading, in seconds.
-const FADE_PRESETS: &[f32] = &[1.0, 2.0, 3.0, 5.0, 10.0];
+/// Seconds a stroke stays. Zero is "Never".
+const FADE_PRESETS: &[f32] = &[0.0, 1.0, 2.0, 3.0, 5.0, 10.0];
+
+fn fade_label(secs: f32) -> String {
+    if secs > 0.0 {
+        fl!("fade-duration", duration = (secs as u32))
+    } else {
+        fl!("fade-never")
+    }
+}
 
 /// The microphone audio pill
 const PILL_H: f32 = 32.0;
@@ -1295,6 +1274,21 @@ fn delay_face<'a, Msg: 'a>(secs: u32) -> Element<'a, Msg> {
         .height(Length::Fixed(BTN_SIZE))
         .align_x(cosmic::iced::core::alignment::Horizontal::Center)
         .align_y(cosmic::iced::core::alignment::Vertical::Center)
+        .into()
+}
+
+/// Text size of the seconds left while a delayed capture waits.
+const COUNTDOWN_TEXT: u16 = 20;
+
+/// The seconds left before a delayed capture, alone in the delay button's slot.
+fn countdown_label<'a, Msg: 'a>(secs: u32) -> Element<'a, Msg> {
+    let pad = f32::from(BTN_PADDING) * 2.0;
+    text::body(fl!("delay-armed", secs = secs))
+        .size(COUNTDOWN_TEXT)
+        .align_x(cosmic::iced::core::alignment::Horizontal::Center)
+        .align_y(cosmic::iced::core::alignment::Vertical::Center)
+        .width(Length::Fixed(DELAY_FACE_W + pad))
+        .height(Length::Fixed(BTN_SIZE + pad))
         .into()
 }
 
@@ -1862,7 +1856,8 @@ fn capture_sections<Msg: Clone + 'static>(t: CaptureToolbar<'_, Msg>) -> Section
         elapsed: None,
         delay: (btn_delay, p.delay),
         capture: btn_capture,
-        settings: (btn_settings, 1.0),
+        // The annotation toolbar has no settings menu, it closes as the tools open.
+        settings: (btn_settings, 1.0 - p.annotate_row),
         close: close_button(t.on_cancel, fl!("cancel-escape")),
         end: 1.0,
         space_s: t.space_s,
@@ -1923,7 +1918,7 @@ fn countdown_sections<'a, Msg: Clone + 'static>(t: CountdownToolbar<Msg>) -> Sec
         pencil: None,
         pen_settings: None,
         elapsed: None,
-        delay: (delay_label(t.remaining), 1.0),
+        delay: (countdown_label(t.remaining), 1.0),
         capture: shutter,
         settings: (settings_button(false, noop), 1.0 - transition),
         close: close_button(t.on_cancel, fl!("countdown-cancel")),
@@ -1963,7 +1958,7 @@ fn recording_sections<'a, Msg: Clone + 'static>(t: RecordingToolbar<'a, Msg>) ->
                 t.fade_popup_open,
                 t.on_fade_popup.clone(),
             ),
-            text::body(fl!("fade-duration", duration = (t.fade_duration as u32))),
+            text::body(fade_label(t.fade_duration)),
             tooltip::Position::Bottom,
         ));
         if t.fade_popup_open {
@@ -1971,7 +1966,7 @@ fn recording_sections<'a, Msg: Clone + 'static>(t: RecordingToolbar<'a, Msg>) ->
             for &secs in FADE_PRESETS {
                 list = list.push(dropdown_row(
                     None,
-                    fl!("fade-duration", duration = (secs as u32)),
+                    fade_label(secs),
                     (t.fade_duration - secs).abs() < f32::EPSILON,
                     (t.on_select_fade)(secs),
                 ));
@@ -2030,7 +2025,7 @@ fn recording_sections<'a, Msg: Clone + 'static>(t: RecordingToolbar<'a, Msg>) ->
         annotate_row: None,
         pencil: Some((
             tool_button(
-                toolbar_icon(ShapeTool::Pen.icon_name(), ICON_PX),
+                toolbar_icon("pencil-symbolic", ICON_PX),
                 t.pencil_active,
                 Some(t.on_pencil_toggle),
                 fl!("pen"),

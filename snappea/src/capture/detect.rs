@@ -614,8 +614,9 @@ pub fn copy_ocr_and_close(app: &mut App) -> cosmic::Task<crate::app::Msg> {
         .capture
         .as_ref()
         .and_then(|c| c.detection.ocr_text.clone());
-    let mut cmds = dismiss(app);
-    cmds.extend(text.map(clipboard::write));
+    // Write first: set_selection needs the keyboard focus the overlay holds.
+    let mut cmds: Vec<_> = text.map(clipboard::write).into_iter().collect();
+    cmds.extend(dismiss(app));
     cosmic::Task::batch(cmds)
 }
 
@@ -625,8 +626,8 @@ pub fn copy_qr_and_close(app: &mut App) -> cosmic::Task<crate::app::Msg> {
         .capture
         .as_ref()
         .and_then(|c| c.detection.qr_codes.first().map(|qr| qr.content.clone()));
-    let mut cmds = dismiss(app);
-    cmds.extend(content.map(clipboard::write));
+    let mut cmds: Vec<_> = content.map(clipboard::write).into_iter().collect();
+    cmds.extend(dismiss(app));
     cosmic::Task::batch(cmds)
 }
 

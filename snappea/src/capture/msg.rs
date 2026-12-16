@@ -45,7 +45,6 @@ pub enum TextAction {
     AlignActivated(segmented_button::Entity),
     /// The font and style popup opened or closed
     TogglePopup,
-    BackdropActivated(segmented_button::Entity),
 }
 
 #[derive(Debug, Clone)]
@@ -85,13 +84,14 @@ pub enum ToolMsg {
     SetShapeTool(ShapeTool),
     CycleShapeTool,
     ShapePopup(ToolPopupAction),
-    FreehandPopup(ToolPopupAction),
-    LensPopup(ToolPopupAction),
+    ColorPopup(ToolPopupAction),
     DelayPopup(ToolPopupAction),
     StrokePopup(ToolPopupAction),
     FontPopup(ToolPopupAction),
     SetAnnotateColor(AnnotateColor),
-    ColorPicker(cosmic::widget::color_picker::ColorPickerUpdate),
+    ColorPicker(
+        cosmic::widget::color_picker::ColorPickerUpdate<cosmic::cosmic_theme::palette::Hsva>,
+    ),
     SetShapeThickness(f32),
     RedactModeToggle,
     CycleRedactTool,
@@ -291,23 +291,17 @@ impl Msg {
     pub const fn cycle_shape_tool() -> Self {
         Self::Tool(ToolMsg::CycleShapeTool)
     }
-    pub const fn toggle_freehand_popup() -> Self {
-        Self::Tool(ToolMsg::FreehandPopup(ToolPopupAction::Toggle))
-    }
     pub const fn toggle_shape_popup() -> Self {
         Self::Tool(ToolMsg::ShapePopup(ToolPopupAction::Toggle))
     }
     pub const fn close_shape_popup() -> Self {
         Self::Tool(ToolMsg::ShapePopup(ToolPopupAction::Close))
     }
-    pub const fn close_freehand_popup() -> Self {
-        Self::Tool(ToolMsg::FreehandPopup(ToolPopupAction::Close))
+    pub const fn toggle_color_popup() -> Self {
+        Self::Tool(ToolMsg::ColorPopup(ToolPopupAction::Toggle))
     }
-    pub const fn toggle_lens_popup() -> Self {
-        Self::Tool(ToolMsg::LensPopup(ToolPopupAction::Toggle))
-    }
-    pub const fn close_lens_popup() -> Self {
-        Self::Tool(ToolMsg::LensPopup(ToolPopupAction::Close))
+    pub const fn close_color_popup() -> Self {
+        Self::Tool(ToolMsg::ColorPopup(ToolPopupAction::Close))
     }
     pub const fn close_stroke_popup() -> Self {
         Self::Tool(ToolMsg::StrokePopup(ToolPopupAction::Close))
@@ -496,7 +490,11 @@ impl Msg {
     pub const fn toggle_delay_popup() -> Self {
         Self::Tool(ToolMsg::DelayPopup(ToolPopupAction::Toggle))
     }
-    pub const fn color_picker(update: cosmic::widget::color_picker::ColorPickerUpdate) -> Self {
+    pub const fn color_picker(
+        update: cosmic::widget::color_picker::ColorPickerUpdate<
+            cosmic::cosmic_theme::palette::Hsva,
+        >,
+    ) -> Self {
         Self::Tool(ToolMsg::ColorPicker(update))
     }
     pub const fn toggle_capture_mode(is_video: bool) -> Self {

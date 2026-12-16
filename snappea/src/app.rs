@@ -52,12 +52,11 @@ pub struct App {
     pub wayland_helper: crate::wayland::WaylandHelper,
     pub outputs: Vec<OutputState>,
     pub qr_scan: Option<cosmic::iced::task::Handle>,
-    pub color_picker: cosmic::widget::ColorPickerModel,
+    pub color_picker: cosmic::widget::ColorPickerModel<cosmic::cosmic_theme::palette::Hsva>,
     pub text: Option<crate::capture::text::TextEdit>,
     pub font_families: Vec<&'static str>,
     pub text_style_model: cosmic::widget::segmented_button::MultiSelectModel,
     pub text_align_model: cosmic::widget::segmented_button::SingleSelectModel,
-    pub text_backdrop_model: cosmic::widget::segmented_button::SingleSelectModel,
     pub countdown: Option<crate::capture::countdown::Countdown>,
     pub recording_indicator: Option<RecordingIndicator>,
     /// Whether running in direct screenshot mode (no D-Bus portal)
@@ -65,8 +64,6 @@ pub struct App {
     /// True when screenshot capture arrived before any Wayland outputs were known.
     /// The `OutputEvent::Created` handler will create the layer surface on first output.
     pub screenshot_windows_pending: bool,
-    /// Dummy layer surface held so the app retains a Wayland surface for clipboard ownership
-    pub dummy_id: window::Id,
 }
 
 /// Sleep out the whole delay in one go, so the shown seconds and the shutter share a deadline.
@@ -137,8 +134,6 @@ pub enum Msg {
     Recording(RecordingMsg),
     /// D-Bus control command received
     Control(ControlCommand),
-    /// A layer surface was closed by the compositor (e.g. output disconnected)
-    LayerClosed(window::Id),
     /// Failsafe fired ~500 ms after screenshot capture arrive if no windows were created.
     RetryPendingWindows,
     /// The delayed capture's countdown: its timers, the toolbar morph and the pill.
@@ -163,24 +158,6 @@ pub fn overlay_surface<M>(output: &OutputState) -> cosmic::iced::Task<M> {
         size: Some((None, None)),
         exclusive_zone: -1,
         size_limits: Limits::NONE.min_height(1.0).min_width(1.0),
-        ..Default::default()
-    })
-}
-
-/// A tiny surface on the bottom layer, held so the app always owns a Wayland
-/// surface for clipboard ownership.
-fn dummy_surface<M>(id: window::Id) -> cosmic::iced::Task<M> {
-    get_layer_surface(SctkLayerSurfaceSettings {
-        id,
-        layer: wlr_layer::Layer::Bottom,
-        keyboard_interactivity: wlr_layer::KeyboardInteractivity::OnDemand,
-        input_zone: Some(Vec::new()),
-        anchor: wlr_layer::Anchor::empty(),
-        output: IcedOutput::All,
-        namespace: "snappea_dummy".into(),
-        size: Some((Some(6), Some(6))),
-        exclusive_zone: -1,
-        size_limits: Limits::NONE,
         ..Default::default()
     })
 }
@@ -416,7 +393,6 @@ impl cosmic::Application for App {
     ) -> (Self, cosmic::iced::Task<cosmic::Action<Self::Message>>) {
         let wayland_conn = wayland_client::Connection::connect_to_env().unwrap();
         let wayland_helper = crate::wayland::WaylandHelper::new(wayland_conn);
-        let dummy_id = window::Id::unique();
 
         core.set_auto_blur(Default::default());
 
@@ -431,23 +407,23 @@ impl cosmic::Application for App {
                 color_picker: cosmic::widget::ColorPickerModel::new(
                     fl!("hex"),
                     fl!("rgb"),
-                    None,
-                    Some(cosmic::iced::Color::BLACK),
+                    Some(crate::config::Config::default().shape_color.0),
+                    // Opens on the saved annotation color.
+                    Some(crate::config::Config::load().shape_color.0),
                 )
                 .width(cosmic::iced::Length::Fixed(248.0))
-                .height(cosmic::iced::Length::Fixed(148.0)),
+                .height(cosmic::iced::Length::Fixed(148.0))
+                .with_alpha(),
                 text: None,
                 font_families: viewer_tools::annotate::font_families(),
                 text_style_model: crate::capture::text::text_style_model(),
                 text_align_model: crate::capture::text::text_align_model(),
-                text_backdrop_model: crate::capture::text::text_backdrop_model(),
                 countdown: None,
                 recording_indicator: None,
                 direct_screenshot: flags.direct_screenshot,
                 screenshot_windows_pending: false,
-                dummy_id,
             },
-            dummy_surface(dummy_id),
+            cosmic::iced::Task::none(),
         )
     }
 
@@ -456,13 +432,6 @@ impl cosmic::Application for App {
     }
 
     fn view_window(&self, id: window::Id) -> cosmic::Element<'_, Self::Message> {
-        if id == self.dummy_id {
-            return cosmic::iced::widget::Space::new()
-                .width(cosmic::iced::core::Length::Fill)
-                .height(cosmic::iced::core::Length::Fill)
-                .into();
-        }
-
         // We handle countdown first, since it shares id with the selection UI
         if let Some(countdown) = self.countdown.as_ref().filter(|c| c.owns(id)) {
             return crate::capture::countdown::view(
@@ -600,14 +569,7 @@ impl cosmic::Application for App {
                 }
                 cosmic::iced::Task::none()
             }
-            Msg::LayerClosed(id) if id == self.dummy_id => {
-                log::warn!(
-                    "Dummy layer surface was closed by compositor (output removed?), re-creating it"
-                );
-                self.dummy_id = window::Id::unique();
-                dummy_surface(self.dummy_id)
-            }
-            Msg::Keyboard(_) | Msg::Ignore | Msg::LayerClosed(_) => cosmic::iced::Task::none(),
+            Msg::Keyboard(_) | Msg::Ignore => cosmic::iced::Task::none(),
             Msg::RetryPendingWindows => {
                 // OutputEvent::Created never fired (outputs were advertised before the
                 // subscription). Create the windows now.
@@ -758,15 +720,6 @@ impl cosmic::Application for App {
                         cosmic::iced::core::event::wayland::Event::Output(o_event, wl_output),
                     ),
                 ) => Some(Msg::Output(o_event, wl_output)),
-                cosmic::iced::core::Event::PlatformSpecific(
-                    cosmic::iced::core::event::PlatformSpecific::Wayland(
-                        cosmic::iced::core::event::wayland::Event::Layer(
-                            cosmic::iced::core::event::wayland::LayerEvent::Done,
-                            _surface,
-                            id,
-                        ),
-                    ),
-                ) => Some(Msg::LayerClosed(id)),
                 cosmic::iced::core::Event::Keyboard(keyboard_event) => {
                     Some(Msg::Keyboard(keyboard_event))
                 }
@@ -806,7 +759,8 @@ impl cosmic::Application for App {
             // Annotation fade timer (50ms for smooth fading), only while there is something to
             // fade. Otherwise it would repaint the full-output overlay 20 times a second with no change.
             if self.recording_indicator.as_ref().is_some_and(|indicator| {
-                !indicator.annotations.is_empty() || indicator.current_stroke.is_some()
+                indicator.pencil_fade_duration > 0.0
+                    && (!indicator.annotations.is_empty() || indicator.current_stroke.is_some())
             }) {
                 subscriptions.push(
                     cosmic::iced::time::every(std::time::Duration::from_millis(50))

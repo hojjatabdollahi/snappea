@@ -734,6 +734,7 @@ impl RecordingIndicator {
                 }
                 Task::none()
             }
+            Msg::AnnotationFade if self.pencil_fade_duration <= 0.0 => Task::none(),
             Msg::AnnotationFade => {
                 // Strokes stay opaque for 80% of the fade duration, then fade out linearly.
                 let hold = self.pencil_fade_duration * 0.8;
