@@ -363,6 +363,9 @@ pub struct Config {
     /// Scan a selection for QR codes as soon as it is made
     #[serde(default = "default_recognize_qr_codes")]
     pub recognize_qr_codes: bool,
+    /// Open the annotation tools as soon as a screenshot target is chosen
+    #[serde(default = "default_annotate_by_default")]
+    pub annotate_by_default: bool,
     /// Magnifier zoom level (range 1.5-10.0)
     #[serde(default = "default_magnifier_magnification")]
     pub magnifier_magnification: f32,
@@ -422,6 +425,10 @@ const fn default_magnifier_ring_width() -> f32 {
 
 const fn default_recognize_qr_codes() -> bool {
     true
+}
+
+const fn default_annotate_by_default() -> bool {
+    false
 }
 
 const fn default_video_region_border() -> bool {
@@ -568,6 +575,7 @@ impl Default for Config {
             primary_redact_tool: RedactTool::Redact,
             pixelation_block_size: 16,
             recognize_qr_codes: default_recognize_qr_codes(),
+            annotate_by_default: default_annotate_by_default(),
             magnifier_magnification: default_magnifier_magnification(),
             magnifier_ring_width: default_magnifier_ring_width(),
             capture_delay_secs: 0,

@@ -74,6 +74,7 @@ open-snappea-edit = Edit video after recording
 system-audio= System audio
 microphone= Microphone
 recognize-qr-codes = Recognize QR codes
+annotate-by-default = Open annotation tools
 default-screenshot-app = Default screenshot app
 save-to-clipboard = Save to clipboard
 save-to-screenshots = Save to Screenshots

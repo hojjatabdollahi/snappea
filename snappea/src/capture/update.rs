@@ -375,8 +375,25 @@ pub fn handle_settings_msg(app: &mut App, msg: SettingsMsg) -> cosmic::Task<crat
         SettingsMsg::TimelineTick(_, instant) => {
             capture.ui.now = instant;
             // No selection, no annotation tools.
-            if capture.ui.annotate_mode && !capture.selection.choice.has_selection() {
-                capture.leave_annotate_mode();
+            if !capture.selection.choice.has_selection() {
+                if capture.ui.annotate_mode {
+                    capture.leave_annotate_mode();
+                }
+                // A new selection may open them again.
+                capture.ui.annotate_dismissed = false;
+            } else if capture.ui.annotate_by_default
+                && !capture.ui.annotate_mode
+                && !capture.ui.annotate_dismissed
+                && !capture.ui.is_video_mode
+                // Wait until a dragged region is let go of.
+                && !matches!(
+                    &capture.selection.choice,
+                    crate::geometry::Choice::Rectangle(_, drag)
+                        if *drag != crate::geometry::DragState::None
+                )
+            {
+                capture.ui.annotate_mode = true;
+                set_primary_shape_tool(capture, capture.ui.primary_shape_tool);
             }
             // `sync` only starts sections whose target changed, so this is cheap per tick.
             let sections = crate::capture::ToolbarSections::of(crate::capture::ToolbarMode {
@@ -402,6 +419,11 @@ pub fn handle_settings_msg(app: &mut App, msg: SettingsMsg) -> cosmic::Task<crat
         SettingsMsg::ToggleRecognizeQrCodes => {
             capture.ui.recognize_qr_codes = !capture.ui.recognize_qr_codes;
             crate::config::Config::store("recognize_qr_codes", capture.ui.recognize_qr_codes);
+            cosmic::Task::none()
+        }
+        SettingsMsg::ToggleAnnotateByDefault => {
+            capture.ui.annotate_by_default = !capture.ui.annotate_by_default;
+            crate::config::Config::store("annotate_by_default", capture.ui.annotate_by_default);
             cosmic::Task::none()
         }
         SettingsMsg::SetAsDefaultPortal => handle_set_as_default_portal(capture),
@@ -1334,6 +1356,8 @@ pub fn apply_tool(capture: &mut Capture, msg: ToolMsg) -> bool {
                 set_primary_shape_tool(capture, capture.ui.primary_shape_tool);
             } else {
                 capture.leave_annotate_mode();
+                // Closed by hand: leave it closed for this selection.
+                capture.ui.annotate_dismissed = true;
             }
             false
         }
