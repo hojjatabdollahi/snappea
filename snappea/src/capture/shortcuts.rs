@@ -38,7 +38,12 @@ pub fn handle_key_event(
         Key::Character(c) if c.as_str() == "c" && modifiers.control() && has_selection => {
             Some(Msg::copy_to_clipboard())
         }
-        Key::Character(c) if c.as_str() == "s" && modifiers.control() && has_selection => {
+        Key::Character(c)
+            if c.as_str().eq_ignore_ascii_case("s")
+                && modifiers.control()
+                && modifiers.shift()
+                && has_selection =>
+        {
             Some(Msg::save_as())
         }
         // Undo/redo shortcuts
