@@ -91,6 +91,7 @@ low-disk-space = Less than { $limit } free in { $folder }
 # File dialogs
 browse-screenshots-title = Select save location for screenshots
 browse-videos-title = Select save location for videos
+save-as-title = Save screenshot as
 
 # OCR messages
 no-text-detected = No text detected

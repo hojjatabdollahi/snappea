@@ -125,6 +125,10 @@ pub enum ActionMsg {
     /// annotation work, in which case it asks for confirmation first.
     CancelRequested,
     SaveToPictures,
+    /// Copy to the clipboard only, without saving a file (Ctrl+C).
+    CopyToClipboard,
+    /// Copy to the clipboard, then ask where to save the file (Ctrl+S).
+    SaveAs,
     DelayedCapture,
     RecordRegion,
     StopRecording,
@@ -351,6 +355,12 @@ impl Msg {
     }
     pub const fn save_to_pictures() -> Self {
         Self::Action(ActionMsg::SaveToPictures)
+    }
+    pub const fn copy_to_clipboard() -> Self {
+        Self::Action(ActionMsg::CopyToClipboard)
+    }
+    pub const fn save_as() -> Self {
+        Self::Action(ActionMsg::SaveAs)
     }
     pub const fn delayed_capture() -> Self {
         Self::Action(ActionMsg::DelayedCapture)

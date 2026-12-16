@@ -33,6 +33,14 @@ pub fn handle_key_event(
     let delayed = capture.ui.delayed_capture();
 
     match key {
+        // Copy and Save As. Before the plain letter shortcuts below, which
+        // ignore Ctrl.
+        Key::Character(c) if c.as_str() == "c" && modifiers.control() && has_selection => {
+            Some(Msg::copy_to_clipboard())
+        }
+        Key::Character(c) if c.as_str() == "s" && modifiers.control() && has_selection => {
+            Some(Msg::save_as())
+        }
         // Undo/redo shortcuts
         Key::Character(c) if c.as_str() == "z" && modifiers.control() && !modifiers.shift() => {
             Some(Msg::undo())
