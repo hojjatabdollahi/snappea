@@ -10,6 +10,7 @@
 //!    owns `org.freedesktop.portal.Desktop`, stop it, then have the bus
 //!    activate it again from its D-Bus service file.
 
+use std::os::unix::ffi::OsStrExt;
 use std::time::Duration;
 
 use tokio::process::Command;
@@ -18,8 +19,9 @@ use zbus::names::{BusName, WellKnownName};
 
 const PORTAL_BUS_NAME: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_UNIT: &str = "xdg-desktop-portal";
-/// `/proc/<pid>/comm` is truncated to 15 bytes.
-const PORTAL_COMM: &str = "xdg-desktop-por";
+/// The frontend's executable name. Backends such as `xdg-desktop-portal-gtk`
+/// share its 15-byte `/proc/<pid>/comm`, so compare the full `argv[0]`.
+const PORTAL_EXE: &str = "xdg-desktop-portal";
 
 /// Restart `xdg-desktop-portal`, logging rather than failing: the config
 /// change has already been written, and a re-login applies it regardless.
@@ -59,11 +61,14 @@ async fn restart_via_dbus() -> Result<(), Box<dyn std::error::Error>> {
         Ok(pid) => {
             // Only ever signal the portal itself, never whatever else might
             // hold the name.
-            let comm = std::fs::read_to_string(format!("/proc/{pid}/comm"))?;
-            if comm.trim() != PORTAL_COMM {
+            let cmdline = std::fs::read(format!("/proc/{pid}/cmdline"))?;
+            let argv0 = cmdline.split(|&b| b == 0).next().unwrap_or_default();
+            let exe = std::path::Path::new(std::ffi::OsStr::from_bytes(argv0))
+                .file_name()
+                .unwrap_or_default();
+            if exe != PORTAL_EXE {
                 return Err(format!(
-                    "{PORTAL_BUS_NAME} is owned by '{}' (pid {pid}), not xdg-desktop-portal",
-                    comm.trim()
+                    "{PORTAL_BUS_NAME} is owned by {exe:?} (pid {pid}), not {PORTAL_EXE}"
                 )
                 .into());
             }
