@@ -35,7 +35,9 @@ pub fn handle_key_event(
     match key {
         // Copy and Save As. Before the plain letter shortcuts below, which
         // ignore Ctrl.
-        Key::Character(c) if c.as_str() == "c" && modifiers.control() && has_selection => {
+        Key::Character(c)
+            if c.as_str().eq_ignore_ascii_case("c") && modifiers.control() && has_selection =>
+        {
             Some(Msg::copy_to_clipboard())
         }
         Key::Character(c)
@@ -47,12 +49,18 @@ pub fn handle_key_event(
             Some(Msg::save_as())
         }
         // Undo/redo shortcuts
-        Key::Character(c) if c.as_str() == "z" && modifiers.control() && !modifiers.shift() => {
+        Key::Character(c)
+            if c.as_str().eq_ignore_ascii_case("z")
+                && modifiers.control()
+                && !modifiers.shift() =>
+        {
             Some(Msg::undo())
         }
         Key::Character(c)
-            if (c.as_str() == "y" && modifiers.control())
-                || (c.as_str() == "z" && modifiers.control() && modifiers.shift()) =>
+            if (c.as_str().eq_ignore_ascii_case("y") && modifiers.control())
+                || (c.as_str().eq_ignore_ascii_case("z")
+                    && modifiers.control()
+                    && modifiers.shift()) =>
         {
             Some(Msg::redo())
         }
@@ -80,8 +88,12 @@ pub fn handle_key_event(
         Key::Named(Named::Enter) if delayed => Some(Msg::delayed_capture()),
         Key::Named(Named::Enter) => Some(Msg::save_to_pictures()),
         // Navigation keys in screen picker: h/l and arrows navigate screens
-        Key::Character(c) if c.as_str() == "h" && in_screen_picker => Some(Msg::navigate_left()),
-        Key::Character(c) if c.as_str() == "l" && in_screen_picker => Some(Msg::navigate_right()),
+        Key::Character(c) if c.as_str().eq_ignore_ascii_case("h") && in_screen_picker => {
+            Some(Msg::navigate_left())
+        }
+        Key::Character(c) if c.as_str().eq_ignore_ascii_case("l") && in_screen_picker => {
+            Some(Msg::navigate_right())
+        }
         Key::Named(Named::ArrowLeft) if in_screen_picker => Some(Msg::navigate_left()),
         Key::Named(Named::ArrowRight) if in_screen_picker => Some(Msg::navigate_right()),
         // Mode toggle shortcuts (require selection)
@@ -92,31 +104,49 @@ pub fn handle_key_event(
             Some(Msg::cycle_shape_tool())
         }
         // A: toggle current shape tool
-        Key::Character(c) if c.as_str() == "a" && has_selection => Some(Msg::shape_mode_toggle()),
+        Key::Character(c) if c.as_str().eq_ignore_ascii_case("a") && has_selection => {
+            Some(Msg::shape_mode_toggle())
+        }
         // Shift+D: cycle to next redact tool (redact/pixelate) and activate it
-        Key::Character(c) if c.as_str() == "D" && modifiers.shift() && has_selection => {
+        Key::Character(c)
+            if c.as_str().eq_ignore_ascii_case("d") && modifiers.shift() && has_selection =>
+        {
             Some(Msg::cycle_redact_tool())
         }
         // D: toggle current redact tool
-        Key::Character(c) if c.as_str() == "d" && has_selection => {
+        Key::Character(c) if c.as_str().eq_ignore_ascii_case("d") && has_selection => {
             Some(Msg::redact_tool_mode_toggle())
         }
         // OCR: copy the result if there is one, else start. Same gate as the button.
-        Key::Character(c) if c.as_str() == "o" && has_ocr_result => Some(Msg::ocr_copy_and_close()),
-        Key::Character(c) if c.as_str() == "o" && can_ocr => Some(Msg::ocr_requested()),
+        Key::Character(c) if c.as_str().eq_ignore_ascii_case("o") && has_ocr_result => {
+            Some(Msg::ocr_copy_and_close())
+        }
+        Key::Character(c) if c.as_str().eq_ignore_ascii_case("o") && can_ocr => {
+            Some(Msg::ocr_requested())
+        }
         // QR shortcut: if result exists, copy and close. Otherwise start scan
-        Key::Character(c) if c.as_str() == "q" && has_qr_result => Some(Msg::qr_copy_and_close()),
-        Key::Character(c) if c.as_str() == "q" && has_selection => Some(Msg::qr_requested()),
+        Key::Character(c) if c.as_str().eq_ignore_ascii_case("q") && has_qr_result => {
+            Some(Msg::qr_copy_and_close())
+        }
+        Key::Character(c) if c.as_str().eq_ignore_ascii_case("q") && has_selection => {
+            Some(Msg::qr_requested())
+        }
         // Shift+R: trigger recording (only when region is selected)
-        Key::Character(c) if c.as_str() == "R" && modifiers.shift() && has_selection => {
+        Key::Character(c)
+            if c.as_str().eq_ignore_ascii_case("r") && modifiers.shift() && has_selection =>
+        {
             Some(Msg::record_region())
         }
         // Selection mode shortcuts (always available, but not when in draw mode)
         // Use current_output_index (the screen where this key was pressed)
-        Key::Character(c) if c.as_str() == "r" && !arrow_mode && !redact_mode => {
+        Key::Character(c)
+            if c.as_str().eq_ignore_ascii_case("r") && !arrow_mode && !redact_mode =>
+        {
             Some(Msg::region_mode())
         }
-        Key::Character(c) if c.as_str() == "s" && !arrow_mode && !redact_mode => {
+        Key::Character(c)
+            if c.as_str().eq_ignore_ascii_case("s") && !arrow_mode && !redact_mode =>
+        {
             Some(Msg::screen_mode(current_output_index))
         }
         _ => None,
