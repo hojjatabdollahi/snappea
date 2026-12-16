@@ -37,7 +37,9 @@ pub fn view(editor: &Editor) -> cosmic::Element<'_, Message> {
 
 /// A blocking modal
 pub fn dialog(editor: &Editor) -> Option<cosmic::Element<'_, Message>> {
-    let export = editor.export.as_ref()?;
+    let Some(export) = editor.export.as_ref() else {
+        return editor.confirm_close.then(close_dialog);
+    };
     let progress = cosmic::iced::widget::progress_bar(0.0..=1.0, export.fraction)
         .girth(Length::Fixed(8.0))
         .length(Length::Fill);
@@ -49,6 +51,29 @@ pub fn dialog(editor: &Editor) -> Option<cosmic::Element<'_, Message>> {
             .primary_action(widget::button::standard(fl!("cancel")).on_press(Message::CancelExport))
             .into(),
     )
+}
+
+fn close_dialog<'a>() -> cosmic::Element<'a, Message> {
+    widget::dialog()
+        .title(fl!("save-changes-title"))
+        .body(fl!("save-changes-body"))
+        .icon(icon::from_name("dialog-question").size(64))
+        .primary_action(widget::button::suggested(fl!("save")).on_press(Message::Save))
+        .secondary_action(widget::button::standard(fl!("save-as")).on_press(Message::SaveAs))
+        .tertiary_action(destructive_text_button(fl!("discard")).on_press(Message::Close))
+        .into()
+}
+
+fn destructive_text_button<'a>(label: String) -> widget::Button<'a, Message> {
+    widget::button::custom(
+        widget::text(label).class(cosmic::theme::Text::Custom(|theme| {
+            cosmic::iced::widget::text::Style {
+                color: Some(theme.cosmic().destructive_color().into()),
+                ..Default::default()
+            }
+        })),
+    )
+    .class(cosmic::theme::Button::Text)
 }
 
 fn controls(editor: &Editor) -> cosmic::Element<'_, Message> {
@@ -384,16 +409,9 @@ fn actions(editor: &Editor) -> cosmic::Element<'_, Message> {
 
     if editor.can_discard {
         children.push(
-            // A text button, in the theme's destructive color: not a call to action.
-            widget::button::custom(widget::text(fl!("discard")).class(
-                cosmic::theme::Text::Custom(|theme| cosmic::iced::widget::text::Style {
-                    color: Some(theme.cosmic().destructive_color().into()),
-                    ..Default::default()
-                }),
-            ))
-            .class(cosmic::theme::Button::Text)
-            .on_press(Message::Discard)
-            .into(),
+            destructive_text_button(fl!("delete"))
+                .on_press(Message::Discard)
+                .into(),
         );
     }
     children.push(cosmic::iced::widget::space().width(Length::Fill).into());
@@ -402,11 +420,22 @@ fn actions(editor: &Editor) -> cosmic::Element<'_, Message> {
             .on_press_maybe((!busy).then_some(Message::SaveAs))
             .into(),
     );
-    children.push(
-        widget::button::suggested(fl!("save"))
-            .on_press_maybe((!busy).then_some(Message::Save))
-            .into(),
-    );
+    let can_save = editor.can_save();
+    let save = widget::button::suggested(fl!("save"))
+        .on_press_maybe((!busy && can_save).then_some(Message::Save));
+    children.push(if can_save {
+        save.into()
+    } else {
+        widget::tooltip(
+            save,
+            widget::text(fl!(
+                "already-saved",
+                path = editor.path.display().to_string()
+            )),
+            widget::tooltip::Position::Top,
+        )
+        .into()
+    });
 
     widget::container(
         widget::row::with_children(children)

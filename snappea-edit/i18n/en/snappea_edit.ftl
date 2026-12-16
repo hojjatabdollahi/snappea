@@ -4,6 +4,10 @@
 save = Save
 save-as = Save As...
 discard = Discard
+delete = Delete
+already-saved = Already saved to { $path }
+save-changes-title = Save changes before closing?
+save-changes-body = You have unsaved changes. If you continue without saving, these changes will be lost.
 converting = Converting…
 cancel = Cancel
 video-saved = Video saved
