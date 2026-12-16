@@ -368,16 +368,7 @@ pub fn save(app: &mut App) -> cosmic::Task<crate::app::Msg> {
         .is_some_and(|img| deliver(&img, image_path.as_ref(), also_copy_to_clipboard, &mut cmds));
 
     let response = match image_path.filter(|_| success) {
-        // A proper file:// URI: correct slash count and percent-encoding.
-        Some(path) => match url::Url::from_file_path(&path) {
-            Ok(url) => PortalResponse::Success(ScreenshotResult {
-                uri: url.to_string(),
-            }),
-            Err(()) => {
-                log::error!("Could not build a file URI for '{}'", path.display());
-                PortalResponse::Other
-            }
-        },
+        Some(path) => file_response(&path),
         None => PortalResponse::Other,
     };
 
@@ -386,6 +377,103 @@ pub fn save(app: &mut App) -> cosmic::Task<crate::app::Msg> {
     // destroying the overlay surfaces releases.
     cmds.extend(destroy_cmds);
     cosmic::Task::batch(cmds)
+}
+
+/// A portal success response for a saved file: a proper file:// URI, with the
+/// right slash count and percent-encoding.
+fn file_response(path: &Path) -> PortalResponse<ScreenshotResult> {
+    match url::Url::from_file_path(path) {
+        Ok(url) => PortalResponse::Success(ScreenshotResult {
+            uri: url.to_string(),
+        }),
+        Err(()) => {
+            log::error!("Could not build a file URI for '{}'", path.display());
+            PortalResponse::Other
+        }
+    }
+}
+
+/// Save As: copy the selection to the clipboard, take the overlay down, then
+/// ask where to save it.
+///
+/// The dialog is an ordinary window and cannot show above the overlay, so the
+/// overlay goes first. The clipboard copy goes before that, because it needs
+/// the overlay's keyboard focus; it also keeps the image if the dialog is
+/// cancelled.
+pub fn save_as(app: &mut App) -> cosmic::Task<crate::app::Msg> {
+    let destroy_cmds: Vec<cosmic::Task<crate::app::Msg>> = app
+        .outputs
+        .iter()
+        .map(|o| destroy_layer_surface(o.id))
+        .collect();
+    let Some(capture) = app.capture.take() else {
+        log::error!("No capture in progress");
+        return cosmic::Task::batch(destroy_cmds);
+    };
+    let Capture {
+        portal,
+        output_images,
+        selection,
+        annotations,
+        ui,
+        ..
+    } = capture;
+    remember_capture(crate::config::CaptureMode::Screenshot, &selection.choice);
+
+    let choice = match selection.choice {
+        Choice::AllScreens => Choice::Rectangle(Rect::default(), DragState::None),
+        other => other,
+    };
+    let Some(image) = render_selection(
+        choice,
+        output_images,
+        &app.outputs,
+        annotations.stack.operations(),
+    ) else {
+        send_portal_response(portal.tx, portal.expects_response, PortalResponse::Other);
+        return cosmic::Task::batch(destroy_cmds);
+    };
+
+    let mut cmds = Vec::new();
+    deliver(&image, None, true, &mut cmds);
+
+    // Start in the folder Enter would save to.
+    let start_dir = get_img_path(ui.save_location_setting, &ui.custom_save_path)
+        .and_then(|path| path.parent().map(Path::to_path_buf));
+    let title = fl!("save-as-title");
+    let dialog = cosmic::Task::future(async move {
+        let mut dialog = rfd::AsyncFileDialog::new()
+            .set_title(title)
+            .set_file_name(img_file_name())
+            .add_filter("PNG", &["png"]);
+        if let Some(dir) = start_dir {
+            dialog = dialog.set_directory(dir);
+        }
+        let response = match dialog.save_file().await {
+            Some(handle) => {
+                let mut path = handle.path().to_path_buf();
+                if path.extension().is_none() {
+                    path.set_extension("png");
+                }
+                match save_rgba(&image, &path) {
+                    Ok(()) => file_response(&path),
+                    Err(err) => {
+                        log::error!("Failed to save screenshot: {err:?}");
+                        PortalResponse::Other
+                    }
+                }
+            }
+            None => {
+                log::info!("Save As cancelled; the screenshot is still on the clipboard");
+                PortalResponse::Cancelled
+            }
+        };
+        send_portal_response(portal.tx, portal.expects_response, response);
+    })
+    .discard();
+
+    cmds.extend(destroy_cmds);
+    cosmic::Task::batch(cmds).chain(dialog)
 }
 
 /// Close the session, telling a waiting portal caller it was cancelled. Returns

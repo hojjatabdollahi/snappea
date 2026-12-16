@@ -8,6 +8,7 @@ use super::detect::open_url_and_close;
 use super::detect::request_qr_scan;
 use super::flow::cancel;
 use super::flow::save;
+use super::flow::save_as;
 use super::flow::send_portal_response;
 use crate::app::App;
 use crate::app::Msg as AppMsg;
@@ -534,6 +535,14 @@ pub fn handle_capture_msg(app: &mut App, msg: ActionMsg) -> cosmic::Task<crate::
             }
             save(app)
         }
+        ActionMsg::CopyToClipboard => {
+            if let Some(capture) = app.capture.as_mut() {
+                capture.selection.location = SaveLocationChoice::Clipboard;
+                capture.selection.also_copy_to_clipboard = false;
+            }
+            save(app)
+        }
+        ActionMsg::SaveAs => save_as(app),
         ActionMsg::DelayedCapture => {
             let Some(capture) = app.capture.as_ref() else {
                 return cosmic::Task::none();
