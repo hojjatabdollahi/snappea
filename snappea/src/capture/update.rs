@@ -392,8 +392,8 @@ pub fn handle_settings_msg(app: &mut App, msg: SettingsMsg) -> cosmic::Task<crat
                         if *drag != crate::geometry::DragState::None
                 )
             {
+                // Show the tools only. Nothing is armed until one is clicked.
                 capture.ui.annotate_mode = true;
-                set_primary_shape_tool(capture, capture.ui.primary_shape_tool);
             }
             // `sync` only starts sections whose target changed, so this is cheap per tick.
             let sections = crate::capture::ToolbarSections::of(crate::capture::ToolbarMode {
