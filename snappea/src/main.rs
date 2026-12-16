@@ -6,6 +6,7 @@ mod config;
 mod dbus;
 mod geometry;
 mod localize;
+mod portal_restart;
 mod recording;
 mod wayland;
 mod widget;

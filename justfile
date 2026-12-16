@@ -155,7 +155,8 @@ install-portal:
     mkdir -p "$(dirname "$CONF")"; \
     printf '[preferred]\ndefault=cosmic;gtk;\norg.freedesktop.impl.portal.Screenshot=snappea\n' > "$CONF"; \
     echo "Portal config written to $CONF"; \
-    echo "Run 'systemctl --user restart xdg-desktop-portal' to apply."
+    echo "Restart xdg-desktop-portal to apply: 'systemctl --user restart xdg-desktop-portal'"; \
+    echo "(systemd), 'dinitctl --user restart xdg-desktop-portal' (dinit service), or log out and back in."
 
 # Uninstall files
 uninstall:
