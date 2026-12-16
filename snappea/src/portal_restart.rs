@@ -2,13 +2,14 @@
 //!
 //! Not every system runs systemd, so this tries, in order:
 //!
-//! 1. `systemctl --user restart xdg-desktop-portal` (systemd).
-//! 2. `dinitctl --user restart xdg-desktop-portal` (dinit, when the portal is
-//!    a dinit user service).
-//! 3. A D-Bus restart that works under any init system (OpenRC, runit, s6,
-//!    dinit without a portal service, ...): ask the session bus which process
-//!    owns `org.freedesktop.portal.Desktop`, stop it, then have the bus
-//!    activate it again from its D-Bus service file.
+//! 1. The user service manager, when one is running and has a portal service:
+//!    `systemctl --user` (systemd), `dinitctl --user` (dinit) or
+//!    `rc-service --user` (`OpenRC` user services).
+//! 2. A D-Bus restart that works under any init system (runit, s6, sysvinit,
+//!    `OpenRC`, dinit without a portal service, ...): ask the session bus which
+//!    process owns `org.freedesktop.portal.Desktop` and stop it. A user
+//!    supervisor (runit `sv`, s6, turnstile, ...) brings it straight back;
+//!    otherwise the bus activates it again from its D-Bus service file.
 
 use std::os::unix::ffi::OsStrExt;
 use std::time::Duration;
@@ -23,24 +24,39 @@ const PORTAL_UNIT: &str = "xdg-desktop-portal";
 /// share its 15-byte `/proc/<pid>/comm`, so compare the full `argv[0]`.
 const PORTAL_EXE: &str = "xdg-desktop-portal";
 
+/// Whether systemd is the running init, the same check as `sd_booted(3)`.
+/// `systemctl` can be installed without systemd running (elogind, shims), and
+/// then only fails slowly or confusingly.
+fn systemd_booted() -> bool {
+    std::path::Path::new("/run/systemd/system").is_dir()
+}
+
 /// Restart `xdg-desktop-portal`, logging rather than failing: the config
 /// change has already been written, and a re-login applies it regardless.
 pub async fn restart_xdg_desktop_portal() {
-    for (manager, args) in [
-        ("systemctl", ["--user", "restart", PORTAL_UNIT]),
-        ("dinitctl", ["--user", "restart", PORTAL_UNIT]),
-    ] {
-        match Command::new(manager).args(args).output().await {
-            Ok(out) if out.status.success() => {
+    let managers: &[(&str, &[&str])] = &[
+        ("systemctl", &["--user", "restart", PORTAL_UNIT]),
+        ("dinitctl", &["--user", "restart", PORTAL_UNIT]),
+        ("rc-service", &["--user", PORTAL_UNIT, "restart"]),
+    ];
+    for &(manager, args) in managers {
+        if manager == "systemctl" && !systemd_booted() {
+            log::debug!("systemd is not running, skipping systemctl");
+            continue;
+        }
+        let run = Command::new(manager).args(args).kill_on_drop(true).output();
+        match tokio::time::timeout(Duration::from_secs(10), run).await {
+            Ok(Ok(out)) if out.status.success() => {
                 log::info!("xdg-desktop-portal restarted with {manager}");
                 return;
             }
-            Ok(out) => log::debug!(
+            Ok(Ok(out)) => log::debug!(
                 "{manager} could not restart xdg-desktop-portal ({}): {}",
                 out.status,
                 String::from_utf8_lossy(&out.stderr).trim()
             ),
-            Err(e) => log::debug!("{manager} not available: {e}"),
+            Ok(Err(e)) => log::debug!("{manager} not available: {e}"),
+            Err(_) => log::debug!("{manager} timed out restarting xdg-desktop-portal"),
         }
     }
 
@@ -79,16 +95,28 @@ async fn restart_via_dbus() -> Result<(), Box<dyn std::error::Error>> {
             }
 
             // Wait for the old instance to let go of the name, or the bus
-            // would treat the activation below as already satisfied.
-            let mut released = false;
+            // would treat the activation below as already satisfied. A user
+            // supervisor (runit, s6, dinit, ...) may respawn it faster than
+            // this polls, so a new owner counts as done too.
+            let old_pid = pid;
+            let mut gone = false;
             for _ in 0..50 {
-                if !bus.name_has_owner(name.clone()).await? {
-                    released = true;
-                    break;
+                match bus.get_connection_unix_process_id(name.clone()).await {
+                    Err(zbus::fdo::Error::NameHasNoOwner(_)) => {
+                        gone = true;
+                        break;
+                    }
+                    Ok(owner) if libc::pid_t::try_from(owner).ok() != Some(old_pid) => {
+                        log::debug!("xdg-desktop-portal respawned as pid {owner}");
+                        gone = true;
+                        break;
+                    }
+                    Ok(_) => {}
+                    Err(e) => return Err(e.into()),
                 }
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
-            if !released {
+            if !gone {
                 return Err("xdg-desktop-portal did not exit within 5 seconds".into());
             }
         }
@@ -98,7 +126,7 @@ async fn restart_via_dbus() -> Result<(), Box<dyn std::error::Error>> {
         Err(e) => return Err(e.into()),
     }
 
-    // A service manager (systemd, dinit) may already have brought it back.
+    // A service manager or supervisor may already have brought it back.
     if !bus.name_has_owner(name).await? {
         bus.start_service_by_name(WellKnownName::try_from(PORTAL_BUS_NAME)?, 0)
             .await?;

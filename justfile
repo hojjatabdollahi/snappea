@@ -155,8 +155,27 @@ install-portal:
     mkdir -p "$(dirname "$CONF")"; \
     printf '[preferred]\ndefault=cosmic;gtk;\norg.freedesktop.impl.portal.Screenshot=snappea\n' > "$CONF"; \
     echo "Portal config written to $CONF"; \
-    echo "Restart xdg-desktop-portal to apply: 'systemctl --user restart xdg-desktop-portal'"; \
-    echo "(systemd), 'dinitctl --user restart xdg-desktop-portal' (dinit service), or log out and back in."
+    echo "Restart xdg-desktop-portal to apply: run 'just restart-portal' as your user (not sudo),"; \
+    echo "or log out and back in."
+
+# Restart xdg-desktop-portal under any init: systemd, dinit, OpenRC, runit, s6, sysvinit, ...
+restart-portal:
+    #!/bin/sh
+    if [ "$(id -u)" = 0 ]; then echo "Run this as your user, not root: it restarts your session's portal." >&2; exit 1; fi
+    if [ -d /run/systemd/system ] && systemctl --user restart xdg-desktop-portal 2>/dev/null; then echo "Restarted with systemctl"; exit 0; fi
+    if command -v dinitctl >/dev/null && dinitctl --user restart xdg-desktop-portal >/dev/null 2>&1; then echo "Restarted with dinitctl"; exit 0; fi
+    if command -v rc-service >/dev/null && rc-service --user xdg-desktop-portal restart >/dev/null 2>&1; then echo "Restarted with rc-service"; exit 0; fi
+    # No service manager owns it: stop the frontend (not the -gtk/-cosmic backends)
+    # and let a supervisor (runit, s6, ...) or D-Bus activation start it again.
+    me="$(id -u)"
+    old="$(pgrep -u "$me" -f '(^|/)xdg-desktop-portal( |$)')"
+    [ -n "$old" ] && kill -TERM $old
+    # Wait for those processes only: a supervisor may already have started a new one.
+    i=0
+    while [ -n "$old" ] && kill -0 $old 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+    dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus.StartServiceByName string:org.freedesktop.portal.Desktop uint32:0 >/dev/null
+    echo "Restarted xdg-desktop-portal"
 
 # Uninstall files
 uninstall:
