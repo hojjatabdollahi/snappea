@@ -828,6 +828,7 @@ fn start_recording(app: &mut App) -> cosmic::Task<AppMsg> {
             .map_or((0.0, 0.0), |b| (b.width, b.height)),
         outgoing: capture.ui.toolbar_anim.progress(capture.ui.now),
         toolbar_transition_started: Instant::now(),
+        toolbar_frame: Instant::now(),
         recording_started: Instant::now(),
         toolbar_transition_finished: false,
         outgoing_choice: capture.selection.choice.clone(),

@@ -80,6 +80,8 @@ pub struct RecordingIndicator {
     /// The capture toolbar's sections going away in the starting animation.
     pub outgoing: crate::capture::ToolbarProgress,
     pub toolbar_transition_started: Instant,
+    /// The frame the morph is drawn at. Fixed between frames so a rebuilt view lays out the same.
+    pub toolbar_frame: Instant,
     /// Monotonic start time for the elapsed readout.
     pub recording_started: Instant,
     pub toolbar_transition_finished: bool,
@@ -134,11 +136,11 @@ impl RecordingIndicator {
     }
 
     #[must_use]
-    fn toolbar_transition_progress(&self, now: Instant) -> f32 {
+    fn toolbar_transition_progress(&self) -> f32 {
         if self.toolbar_transition_finished {
             return 1.0;
         }
-        recording_toolbar_transition_progress(self.toolbar_transition_started, now)
+        recording_toolbar_transition_progress(self.toolbar_transition_started, self.toolbar_frame)
     }
 
     /// Input zone for the annotation surface: the recording region while drawing
@@ -625,7 +627,7 @@ pub fn render_recording_chrome(indicator: &RecordingIndicator) -> cosmic::Elemen
     let now = Instant::now();
     let toolbar = crate::widget::toolbar::build_toolbar(ToolbarMode::Recording(RecordingToolbar {
         handoff: Handoff {
-            transition: indicator.toolbar_transition_progress(now),
+            transition: indicator.toolbar_transition_progress(),
             outgoing: indicator.outgoing,
             outgoing_choice: indicator.outgoing_choice.clone(),
             // Video mode has no all-screens button.
@@ -725,6 +727,7 @@ impl RecordingIndicator {
                 Task::none()
             }
             Msg::ToolbarFrame(now) => {
+                self.toolbar_frame = now;
                 // Stops the frame subscription. The input zone follows the
                 // toolbar's size through `ToolbarMeasured`.
                 if now.saturating_duration_since(self.toolbar_transition_started)
