@@ -1100,15 +1100,9 @@ pub fn handle_set_as_default_portal(capture: &mut Capture) -> cosmic::Task<AppMs
             log::info!("removed default portal entry");
         }
 
-        // Restart xdg-desktop-portal so the change takes effect immediately
-        let status = std::process::Command::new("systemctl")
-            .args(["--user", "restart", "xdg-desktop-portal"])
-            .status();
-        match status {
-            Ok(s) if s.success() => log::info!("xdg-desktop-portal restarted"),
-            Ok(s) => log::warn!("xdg-desktop-portal restart exited with {s}"),
-            Err(e) => log::warn!("could not restart xdg-desktop-portal: {e}"),
-        }
+        // Restart xdg-desktop-portal so the change takes effect immediately.
+        // In the background, so the UI does not stall while it comes back.
+        tokio::spawn(crate::portal_restart::restart_xdg_desktop_portal());
 
         Ok(())
     })();
