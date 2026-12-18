@@ -891,11 +891,14 @@ pub fn set_choice(app: &mut App, c: Choice) -> cosmic::Task<crate::app::Msg> {
                 capture.clear_transient_state();
             }
         }
-        // Clear annotations when switching modes (Region or Output picker)
+        // Clear annotations when switching modes (Region, Output picker or all
+        // screens). Picking all screens again keeps them.
         if matches!(
             &c,
             Choice::Rectangle(_, DragState::None) | Choice::Output(None) // Only clear in picker mode, not when confirmed
-        ) {
+        ) || (matches!(c, Choice::AllScreens)
+            && !matches!(capture.selection.choice, Choice::AllScreens))
+        {
             capture.clear_annotations();
             capture.close_all_popups();
         }
@@ -1158,6 +1161,7 @@ pub fn apply_draw(capture: &mut Capture, msg: DrawMsg) {
                 .annotations
                 .edit_selected::<MagnifierOperation>(|m| m.set_source_radius(radius));
         }
+        DrawMsg::DragPointer(x, y) => capture.annotations.drag_pointer = Some((x, y)),
         DrawMsg::ResizeAnnotation(index, handle, x, y) => {
             capture.annotations.selected = Some(index);
             let point = Point::new(x, y);
@@ -1225,6 +1229,7 @@ fn handle_shape(capture: &mut Capture, kind: ShapeKind, action: DrawAction) {
         DrawAction::Start(x, y) => {
             if capture.annotations.shape_mode.is_some() {
                 capture.annotations.shape_drawing = Some((x, y));
+                capture.annotations.drag_pointer = None;
             }
         }
         DrawAction::Move(..) => {}
@@ -1299,6 +1304,7 @@ fn handle_magnifier(capture: &mut Capture, action: DrawAction) {
         DrawAction::Start(x, y) => {
             if capture.annotations.magnifier_mode {
                 capture.annotations.magnifier_drawing = Some((x, y));
+                capture.annotations.drag_pointer = None;
             }
         }
         DrawAction::Move(..) => {}
@@ -1329,6 +1335,7 @@ fn handle_redact(capture: &mut Capture, action: DrawAction) {
         DrawAction::Start(x, y) => {
             if capture.annotations.redact_mode {
                 capture.annotations.redact_drawing = Some((x, y));
+                capture.annotations.drag_pointer = None;
             }
         }
         DrawAction::Move(..) => {}
@@ -1348,6 +1355,7 @@ fn handle_pixelate(capture: &mut Capture, action: DrawAction) {
         DrawAction::Start(x, y) => {
             if capture.annotations.pixelate_mode {
                 capture.annotations.pixelate_drawing = Some((x, y));
+                capture.annotations.drag_pointer = None;
             }
         }
         DrawAction::Move(..) => {}

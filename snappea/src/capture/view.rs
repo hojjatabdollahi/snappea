@@ -50,9 +50,26 @@ pub fn view(app: &App, id: window::Id) -> cosmic::Element<'_, Msg> {
         has_mouse_entered: capture.selection.has_mouse_entered,
     };
 
+    // Every output's picture, so a loupe can show a source circle on another one.
+    let sources = app
+        .outputs
+        .iter()
+        .filter_map(|o| {
+            let rgba = &capture.output_images.get(&o.name)?.rgba;
+            let rect = o.rect();
+            Some(viewer_tools::SampleSource {
+                image: rgba,
+                origin: cosmic::iced::core::Point::new(rect.left as f32, rect.top as f32),
+                scale: rgba.width() as f32 / o.logical_size.0 as f32,
+                below: &[],
+            })
+        })
+        .collect();
+
     ScreenshotSelectionWidget::new(
         capture.selection.choice.clone(),
         img,
+        sources,
         output,
         theme.spacing,
         &capture.annotations,

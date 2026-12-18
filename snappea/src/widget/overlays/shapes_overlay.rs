@@ -42,10 +42,18 @@ pub type ShapeCallback<'a, Message> = Box<dyn Fn(ShapeKind, f32, f32) -> Message
 
 pub struct ShapesOverlay<'a, Message: Clone + 'static> {
     pub selection_rect: Option<(f32, f32, f32, f32)>,
+    /// The whole selection in this output's coordinates, other outputs included.
+    pub clamp_rect: Option<(f32, f32, f32, f32)>,
+    /// Where a shape, redact or pixelate drag has reached, in global coordinates.
+    /// The output the drag crossed onto has no pointer of its own to preview with.
+    pub drag_pointer: Option<(f32, f32)>,
+    pub on_drag_move: Option<Box<dyn Fn(f32, f32) -> Message + 'a>>,
     pub output_rect: Rect,
     pub operations: &'a [Box<dyn ToolOperation>],
     /// This output's pixels, for the tools that sample what is under them
     pub source: SampleSource<'a>,
+    /// Every output's pixels, for a loupe whose source circle is on another one
+    pub sources: Vec<SampleSource<'a>>,
     /// The operation the cursor tool has picked out, indexed into
     /// [`Self::operations`].
     pub selected: Option<usize>,
@@ -123,6 +131,31 @@ pub fn samples_pixels(op: &dyn ToolOperation) -> bool {
     op.as_any().is::<MagnifierOperation>() || op.as_any().is::<PixelateOperation>()
 }
 
+/// What `op` samples. A loupe reads the output its source circle is on, which
+/// may not be the one it is drawn on. `below` stays `own`'s.
+// A source circle straddling two outputs shows only the one under its center,
+// which would need a stitched picture to fix.
+pub fn source_for<'a>(
+    op: &dyn ToolOperation,
+    own: SampleSource<'a>,
+    all: &[SampleSource<'a>],
+) -> SampleSource<'a> {
+    op.as_any()
+        .downcast_ref::<MagnifierOperation>()
+        .and_then(|m| {
+            all.iter().find(|s| {
+                let w = s.image.width() as f32 / s.scale;
+                let h = s.image.height() as f32 / s.scale;
+                cosmic::iced::core::Rectangle::new(s.origin, cosmic::iced::core::Size::new(w, h))
+                    .contains(m.source)
+            })
+        })
+        .map_or(own, |s| SampleSource {
+            below: own.below,
+            ..*s
+        })
+}
+
 /// Draw `ops[range]` onto `renderer`, each sampling the picture with the
 /// operations below it rendered in. Global coordinates, mapped onto `bounds`
 /// from `origin`. `hidden` is skipped: a label open for re-editing is drawn by
@@ -134,6 +167,7 @@ pub fn draw_operations(
     ops: &[Box<dyn ToolOperation>],
     range: std::ops::Range<usize>,
     source: SampleSource<'_>,
+    sources: &[SampleSource<'_>],
     hidden: Option<usize>,
 ) {
     use cosmic::iced::advanced::graphics::geometry::Renderer as _;
@@ -144,10 +178,14 @@ pub fn draw_operations(
         if Some(i) == hidden {
             continue;
         }
-        let source = SampleSource {
-            below: &ops[..i],
-            ..source
-        };
+        let source = source_for(
+            ops[i].as_ref(),
+            SampleSource {
+                below: &ops[..i],
+                ..source
+            },
+            sources,
+        );
         // The picked operation is marked by the overlay's dashed box, not by the tool.
         ops[i].draw_sampled(&mut frame, bounds.size(), 1.0, false, Some(&source));
     }
@@ -199,7 +237,7 @@ impl<Message: Clone + 'static> canvas::Program<Message, cosmic::Theme, cosmic::R
 
         // Gestures are clamped into the selection.
         let clamp_pos = |px: f32, py: f32| -> (f32, f32) {
-            match self.selection_rect {
+            match self.clamp_rect {
                 Some((x, y, w, h)) => (px.clamp(x, x + w), py.clamp(y, y + h)),
                 None => (px, py),
             }
@@ -225,9 +263,19 @@ impl<Message: Clone + 'static> canvas::Program<Message, cosmic::Theme, cosmic::R
                 // too, and a stray on_drag in the editing state is not harmless.
                 if state.text_pressed
                     && let Some(ref cb) = self.on_text_drag
-                    && let Some(pos) = cursor.position_in(bounds)
+                    && let Some(pos) = cursor.position_from(bounds.position())
                 {
                     // The preview clamps to the screens itself.
+                    let gx = pos.x + self.output_rect.left as f32;
+                    let gy = pos.y + self.output_rect.top as f32;
+                    return Some(canvas::Action::publish(cb(gx, gy)));
+                }
+                if (self.shape_drawing.is_some()
+                    || self.redact_drawing.is_some()
+                    || self.pixelate_drawing.is_some())
+                    && let Some(ref cb) = self.on_drag_move
+                    && let Some(pos) = cursor.position_from(bounds.position())
+                {
                     let gx = pos.x + self.output_rect.left as f32;
                     let gy = pos.y + self.output_rect.top as f32;
                     return Some(canvas::Action::publish(cb(gx, gy)));
@@ -237,7 +285,7 @@ impl<Message: Clone + 'static> canvas::Program<Message, cosmic::Theme, cosmic::R
                     return Some(canvas::Action::request_redraw());
                 }
                 if self.pen_mode && self.stroke_drawing.is_some() {
-                    let pos = cursor.position_in(bounds)?;
+                    let pos = cursor.position_from(bounds.position())?;
                     let (cx, cy) = clamp_pos(pos.x, pos.y);
                     let gx = cx + self.output_rect.left as f32;
                     let gy = cy + self.output_rect.top as f32;
@@ -280,7 +328,9 @@ impl<Message: Clone + 'static> canvas::Program<Message, cosmic::Theme, cosmic::R
                 }
             }
             canvas::Event::Mouse(MouseEvent::ButtonReleased(Button::Left)) => {
-                let pos = cursor.position_in(bounds)?;
+                // A gesture that crossed onto another output still ends here, with a
+                // position outside these bounds. The moves above are the same.
+                let pos = cursor.position_from(bounds.position())?;
                 if state.text_pressed
                     && let Some(ref cb) = self.on_text_release
                 {
@@ -335,10 +385,12 @@ impl<Message: Clone + 'static> canvas::Program<Message, cosmic::Theme, cosmic::R
         let mut frame = Frame::new(renderer, bounds.size());
         let size = bounds.size();
         let origin = Point::new(self.output_rect.left as f32, self.output_rect.top as f32);
-        let cursor_global = cursor
-            .position_in(bounds)
-            .filter(|_| state.pointer_inside)
-            .map(|p| Point::new(p.x + origin.x, p.y + origin.y));
+        let cursor_global = self.drag_pointer.map(Point::from).or_else(|| {
+            cursor
+                .position_from(bounds.position())
+                .filter(|_| state.pointer_inside)
+                .map(|p| Point::new(p.x + origin.x, p.y + origin.y))
+        });
         let constrain = state.ctrl_down || state.ctrl_latched;
         let ink: Color = self.shape_color.into();
 
@@ -435,7 +487,8 @@ impl<Message: Clone + 'static> canvas::Program<Message, cosmic::Theme, cosmic::R
                 ink,
             );
             loupe.ring_width = self.magnifier_ring_width;
-            loupe.draw_sampled(&mut frame, size, 1.0, false, Some(&self.source_over_all()));
+            let source = source_for(&loupe, self.source_over_all(), &self.sources);
+            loupe.draw_sampled(&mut frame, size, 1.0, false, Some(&source));
         }
         if let Some(points) = self.stroke_drawing.as_ref()
             && points.len() >= 2

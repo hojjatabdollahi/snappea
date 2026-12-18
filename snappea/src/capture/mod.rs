@@ -87,6 +87,8 @@ pub struct AnnotationState {
     pub shape_mode: Option<ShapeKind>,
     /// Where the shape being drawn started, in global logical coordinates.
     pub shape_drawing: Option<(f32, f32)>,
+    /// Where the drag in progress has reached. Shared so every output can preview it.
+    pub drag_pointer: Option<(f32, f32)>,
     pub redact_mode: bool,
     pub redact_drawing: Option<(f32, f32)>,
     pub pixelate_mode: bool,
@@ -606,11 +608,7 @@ impl UiState {
             shape_choice: config.shape_choice.or_first_of(ShapeTool::SHAPES),
             shape_popup_open: false,
             color_popup_open: false,
-            text_format: viewer_tools::annotate::TextFormat {
-                // The fork defaults to a black backdrop; labels here have none.
-                backdrop: viewer_tools::annotate::TextBackdrop::None,
-                ..Default::default()
-            },
+            text_format: viewer_tools::annotate::TextFormat::default(),
             text_format_popup_open: false,
             shape_color: config.shape_color,
             shape_thickness: config.shape_thickness,

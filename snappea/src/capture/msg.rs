@@ -59,6 +59,8 @@ pub enum DrawMsg {
     MagnifierMoveSource(usize, f32, f32),
     MagnifierResizeSource(usize, f32),
     ResizeAnnotation(usize, usize, f32, f32),
+    /// Where a shape, redact or pixelate drag has reached, for the preview.
+    DragPointer(f32, f32),
     Redact(DrawAction),
     Pixelate(DrawAction),
     ToggleMoveMode,
@@ -244,6 +246,9 @@ impl Msg {
     }
     pub const fn magnifier_resize_source(index: usize, radius: f32) -> Self {
         Self::Draw(DrawMsg::MagnifierResizeSource(index, radius))
+    }
+    pub const fn drag_pointer(x: f32, y: f32) -> Self {
+        Self::Draw(DrawMsg::DragPointer(x, y))
     }
     pub const fn resize_annotation(index: usize, handle: usize, x: f32, y: f32) -> Self {
         Self::Draw(DrawMsg::ResizeAnnotation(index, handle, x, y))

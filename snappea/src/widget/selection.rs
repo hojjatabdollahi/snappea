@@ -141,6 +141,8 @@ pub struct ScreenshotSelectionWidget<'a> {
 
     // Image references
     pub screenshot_image: &'a ScreenshotImage,
+    /// Every output's picture, this one included.
+    sources: Vec<viewer_tools::SampleSource<'a>>,
 
     // Grouped state (references into the capture)
     pub annotations: &'a AnnotationState,
@@ -155,6 +157,8 @@ pub struct ScreenshotSelectionWidget<'a> {
     /// This output's name. Toolbar positions are keyed by it.
     output_name: String,
     selection_rect: Option<(f32, f32, f32, f32)>,
+    /// The whole selection in this output's coordinates, other outputs included.
+    clamp_rect: Option<(f32, f32, f32, f32)>,
     show_qr_overlays: bool,
     popover_open: bool,
     text_mode: bool,
@@ -190,6 +194,7 @@ impl<'a> ScreenshotSelectionWidget<'a> {
     pub fn new(
         choice: Choice,
         screenshot_image: &'a ScreenshotImage,
+        sources: Vec<viewer_tools::SampleSource<'a>>,
         output: &'a OutputState,
         spacing: Spacing,
         annotations: &'a AnnotationState,
@@ -226,6 +231,19 @@ impl<'a> ScreenshotSelectionWidget<'a> {
             .collect();
 
         let selection_rect = calculate_selection_rect(&choice, output_rect, output.logical_size);
+        // Gestures clamp to the whole selection, which may run onto other outputs.
+        let clamp_rect = match &choice {
+            Choice::Rectangle(r, _) if selection_rect.is_some() => Some((
+                (r.left.min(r.right) - output_rect.left) as f32,
+                (r.top.min(r.bottom) - output_rect.top) as f32,
+                r.width().abs() as f32,
+                r.height().abs() as f32,
+            )),
+            Choice::AllScreens => {
+                Some((-EVERYWHERE, -EVERYWHERE, 2.0 * EVERYWHERE, 2.0 * EVERYWHERE))
+            }
+            _ => selection_rect,
+        };
 
         let space_s = spacing.space_s;
         let space_xxs = spacing.space_xxs;
@@ -533,6 +551,10 @@ impl<'a> ScreenshotSelectionWidget<'a> {
         let shapes_element = {
             let program = ShapesOverlay {
                 selection_rect,
+                clamp_rect,
+                sources: sources.clone(),
+                drag_pointer: annotations.drag_pointer,
+                on_drag_move: Some(Box::new(Msg::drag_pointer)),
                 output_rect,
                 operations: annotations.operations(),
                 source: viewer_tools::SampleSource {
@@ -581,12 +603,14 @@ impl<'a> ScreenshotSelectionWidget<'a> {
             choice,
             output,
             screenshot_image,
+            sources,
             annotations,
             detection,
             ui,
             output_ctx,
             output_rect,
             selection_rect,
+            clamp_rect,
             show_qr_overlays,
             text_mode: annotations.text_mode,
             text_open: text.is_some(),
@@ -713,7 +737,7 @@ impl<'a> ScreenshotSelectionWidget<'a> {
 
     /// A point on this output, clamped into the selection, in global coordinates.
     fn clamp_to_selection(&self, pos: Point) -> Option<(f32, f32)> {
-        let (x, y, w, h) = self.selection_rect?;
+        let (x, y, w, h) = self.clamp_rect?;
         Some((
             pos.x.clamp(x, x + w) + self.output_rect.left as f32,
             pos.y.clamp(y, y + h) + self.output_rect.top as f32,
@@ -859,6 +883,7 @@ impl cosmic::iced::core::Widget<Msg, cosmic::Theme, cosmic::Renderer>
                             ops,
                             start..end,
                             source,
+                            &self.sources,
                             self.text_editing,
                         );
                     });
@@ -1831,6 +1856,9 @@ impl<'a> From<ScreenshotSelectionWidget<'a>> for Element<'a, Msg> {
 }
 
 // Geometry helpers for the selection widget.
+
+/// Larger than any desktop, for a clamp that should never bite.
+const EVERYWHERE: f32 = 1.0e6;
 
 /// The selection as `(x, y, w, h)` in output-local coordinates, if any.
 pub fn calculate_selection_rect(

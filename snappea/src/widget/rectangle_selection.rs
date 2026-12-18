@@ -361,7 +361,9 @@ impl<Msg: 'static + Clone> Widget<Msg, cosmic::Theme, cosmic::Renderer>
             return;
         }
         if let core::Event::Mouse(e) = event {
-            if !cursor.is_over(layout.bounds()) {
+            // A drag keeps reporting here after the pointer crosses onto another
+            // output, with a position outside these bounds.
+            if self.drag_state == DragState::None && !cursor.is_over(layout.bounds()) {
                 return;
             }
 
