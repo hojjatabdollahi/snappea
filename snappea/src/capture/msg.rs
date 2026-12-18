@@ -194,6 +194,7 @@ pub enum SettingsMsg {
     SetMoveOffset(Option<(i32, i32)>),
     SetAsDefaultPortal,
     ToggleRecognizeQrCodes,
+    ToggleAnnotateByDefault,
 }
 
 /// Everything the overlay can ask for.
@@ -493,6 +494,9 @@ impl Msg {
     }
     pub const fn toggle_recognize_qr_codes() -> Self {
         Self::Settings(SettingsMsg::ToggleRecognizeQrCodes)
+    }
+    pub const fn toggle_annotate_by_default() -> Self {
+        Self::Settings(SettingsMsg::ToggleAnnotateByDefault)
     }
     pub const fn toggle_stroke_popup() -> Self {
         Self::Tool(ToolMsg::StrokePopup(ToolPopupAction::Toggle))

@@ -769,6 +769,7 @@ pub struct SettingsMenu<'a, Msg> {
     pub show_cursor: bool,
     pub is_default_portal: bool,
     pub recognize_qr_codes: bool,
+    pub annotate_by_default: bool,
     /// The three video dropdowns, built by the caller for the same reason as the font picker.
     pub encoder_picker: Element<'a, Msg>,
     pub format_picker: Element<'a, Msg>,
@@ -784,6 +785,7 @@ pub struct SettingsMenu<'a, Msg> {
     pub on_screenshot_cursor: Msg,
     pub on_default_portal: Msg,
     pub on_recognize_qr_codes: Msg,
+    pub on_annotate_by_default: Msg,
     pub on_save_pictures: Msg,
     pub on_save_documents: Msg,
     pub on_save_screenshots: Msg,
@@ -915,6 +917,11 @@ fn build_settings_menu<Msg: Clone + 'static>(
             fl!("recognize-qr-codes"),
             settings.recognize_qr_codes,
             settings.on_recognize_qr_codes.clone(),
+        ));
+        list = list.push(menu_row(
+            fl!("annotate-by-default"),
+            settings.annotate_by_default,
+            settings.on_annotate_by_default.clone(),
         ));
     }
 

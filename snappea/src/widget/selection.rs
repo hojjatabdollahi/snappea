@@ -446,6 +446,7 @@ impl<'a> ScreenshotSelectionWidget<'a> {
                     show_cursor: ui.show_cursor,
                     is_default_portal: ui.is_default_portal,
                     recognize_qr_codes: ui.recognize_qr_codes,
+                    annotate_by_default: ui.annotate_by_default,
                     // Built here for the same reason as the font picker.
                     encoder_picker: {
                         // Automatic heads the list: it re-picks the best detected encoder on each machine.
@@ -516,6 +517,7 @@ impl<'a> ScreenshotSelectionWidget<'a> {
                     on_screenshot_cursor: Msg::toggle_screenshot_cursor(),
                     on_default_portal: Msg::set_as_default_portal(),
                     on_recognize_qr_codes: Msg::toggle_recognize_qr_codes(),
+                    on_annotate_by_default: Msg::toggle_annotate_by_default(),
                     on_save_clipboard: Msg::set_save_location_clipboard(),
                     on_save_pictures: Msg::set_save_location_pictures(),
                     on_save_documents: Msg::set_save_location_documents(),

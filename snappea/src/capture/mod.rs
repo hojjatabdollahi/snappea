@@ -536,6 +536,11 @@ pub struct UiState {
     pub pixelation_block_size: u32,
     /// Scan a selection for QR codes as soon as it is made
     pub recognize_qr_codes: bool,
+    /// Open the annotation tools as soon as a screenshot target is chosen
+    pub annotate_by_default: bool,
+    /// The annotation tools were closed by hand, so do not reopen them for
+    /// this selection.
+    pub annotate_dismissed: bool,
     /// Whether `tesseract` is installed, checked once per session.
     pub tesseract_available: bool,
     /// Magnifier annotation tool: zoom level (1.5-10.0)
@@ -620,6 +625,8 @@ impl UiState {
             primary_redact_tool: config.primary_redact_tool,
             pixelation_block_size: config.pixelation_block_size,
             recognize_qr_codes: config.recognize_qr_codes,
+            annotate_by_default: config.annotate_by_default,
+            annotate_dismissed: false,
             tesseract_available: detect::is_tesseract_available(),
             magnifier_magnification: config.magnifier_magnification,
             magnifier_ring_width: config.magnifier_ring_width,
