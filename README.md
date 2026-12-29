@@ -82,6 +82,37 @@ sudo wget \
 rpm-ostree install snappea
 ```
 
+### From the Arch User Repository (AUR)
+
+[![AUR](https://img.shields.io/aur/version/snappea?label=snappea&logo=archlinux&color=1793d1)](https://aur.archlinux.org/packages/snappea)
+[![AUR](https://img.shields.io/aur/version/snappea-git?label=snappea-git&logo=archlinux&color=1793d1)](https://aur.archlinux.org/packages/snappea-git)
+
+AUR packages are maintained by [@olwig](https://github.com/olwig).
+
+**With an AUR helper (recommended):**
+
+```sh
+# Stable release
+paru -S snappea
+
+# Or the latest git version
+paru -S snappea-git
+```
+
+**Manual installation:**
+
+```sh
+# Stable release
+git clone https://aur.archlinux.org/snappea.git
+cd snappea
+makepkg -si
+
+# Or the latest git version
+git clone https://aur.archlinux.org/snappea-git.git
+cd snappea-git
+makepkg -si
+```
+
 ### From Source
 
 Build and install with [just](https://github.com/casey/just):
