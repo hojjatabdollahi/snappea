@@ -11,19 +11,30 @@
     <url type="bugtracker">https://github.com/hojjatabdollahi/snappea/issues</url>
     <name>SnapPea</name>
     <summary>Screenshots and screen recording for the COSMIC desktop</summary>
+    <summary xml:lang="de">Bildschirmfotos und -aufnahmen für den COSMIC-Desktop</summary>
     <description>
         <p>
             SnapPea captures a region or a screen, annotates the result,
             and records the screen. It implements the Screenshot portal.
         </p>
+        <p xml:lang="de">
+            SnapPea erstellt Bildschirmfotos von einem Bereich oder dem gesamten Bildschirm, annotiert das Ergebnis und kann den Bildschirm aufzeichnen. Es implementiert das XDG Screenshot-Portal.
+        </p>
         <ul>
             <li>Region, screen and all-screens capture</li>
+            <li xml:lang="de">Aufnahme von Bereich, Bildschirm und allen Bildschirmen</li>
             <li>Pen, highlighter, shapes, text, redaction, pixelation and a loupe</li>
+            <li xml:lang="de">Stift, Textmarker, Formen, Text, Schwärzung, Verpixelung und eine Lupe</li>
             <li>Screen recording with hardware encoding and live drawing</li>
+            <li xml:lang="de">Bildschirmaufnahme mit Hardware-Kodierung und Live-Zeichnen</li>
             <li>A trimmer for recordings, with GIF and video export</li>
+            <li xml:lang="de">Ein Zuschneider für Aufnahmen mit GIF- und Videoexport</li>
             <li>Text recognition and QR code detection on the selection</li>
+            <li xml:lang="de">Texterkennung und QR-Code-Erkennung in der Auswahl</li>
             <li>Delayed capture</li>
+            <li xml:lang="de">Verzögerte Aufnahme</li>
             <li>Audio recording</li>
+            <li xml:lang="de">Audioaufnahme</li>
         </ul>
     </description>
     <keywords>
@@ -32,6 +43,11 @@
         <keyword>Capture</keyword>
         <keyword>Record</keyword>
         <keyword>Annotate</keyword>
+        <keyword xml:lang="de">Bildschirmfoto</keyword>
+        <keyword xml:lang="de">Bildschirm</keyword>
+        <keyword xml:lang="de">Aufnahme</keyword>
+        <keyword xml:lang="de">Aufzeichnen</keyword>
+        <keyword xml:lang="de">Annotieren</keyword>
     </keywords>
     <launchable type="desktop-id">io.github.hojjatabdollahi.snappea.desktop</launchable>
     <releases>

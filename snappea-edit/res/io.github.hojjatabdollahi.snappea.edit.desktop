@@ -1,6 +1,8 @@
 [Desktop Entry]
 Name=SnapPea Edit
+Name[de]=SnapPea Edit
 Comment=Trim and speed up a video clip
+Comment[de]=Videoclip zuschneiden und beschleunigen
 Exec=snappea-edit %f
 Terminal=false
 Type=Application
