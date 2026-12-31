@@ -62,7 +62,10 @@ delayed-screenshot = Capture after { $secs }s
 delay-armed = { $secs }
 countdown-cancel = Cancel the Delay
 no-delay = No delay
-delay-seconds = { $secs } seconds
+delay-seconds = { $secs ->
+    [one] { $secs } second
+   *[other] { $secs } seconds
+}
 
 # Settings menu
 selection-edge-magnification = Selection edge magnification
